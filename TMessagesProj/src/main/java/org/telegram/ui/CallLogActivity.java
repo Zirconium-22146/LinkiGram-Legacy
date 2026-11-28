@@ -1356,6 +1356,10 @@ public class CallLogActivity extends BaseFragment implements NotificationCenter.
 		if (listView != null) {
 			listView.adapter.update(true);
 		}
+		// На этой вкладке историй нет: полоса вкладок стоит сразу под шапкой.
+		if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null) {
+			mainTabsActivityController.setTopTabsStoriesOffset(0);
+		}
 	}
 
 	@Override

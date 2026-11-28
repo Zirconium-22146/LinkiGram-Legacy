@@ -1086,6 +1086,10 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         if (listViewAdapter != null) {
             listViewAdapter.notifyDataSetChanged();
         }
+        // На этой вкладке историй нет: полоса вкладок стоит сразу под шапкой.
+        if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null) {
+            mainTabsActivityController.setTopTabsStoriesOffset(0);
+        }
     }
 
     @Override

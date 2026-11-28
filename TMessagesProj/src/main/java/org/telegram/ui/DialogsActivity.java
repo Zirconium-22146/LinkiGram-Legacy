@@ -1316,8 +1316,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
                 if (child == fragmentSearchField || child == searchTabsAndFiltersLayout || child == dialogStoriesCell) {
                     // Само поле поиска живёт внутри шапки, полоса вкладок его не сдвигает.
+                    // Верхние вкладки стоят под историями, поэтому сам блок историй
+                    // прижат к шапке и полосу не учитывает.
+                    final boolean storiesUnderHeader = child == dialogStoriesCell && MainTabsLayout.isTopTabs();
                     childTop = actionBar.getMeasuredHeight()
-                            + (child == fragmentSearchField ? 0 : topTabsOffset);
+                            + (child == fragmentSearchField || storiesUnderHeader ? 0 : topTabsOffset);
                     if (child != fragmentSearchField && child != dialogStoriesCell && child != searchTabsAndFiltersLayout) {
                         childTop += searchFieldHeight();
                     }
@@ -4636,8 +4639,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final boolean shadowVisible = !(firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(5)) >= viewPage.listView.getPaddingTop());
                     animatorShadowVisible.setValue(shadowVisible, true);
                     if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
-                        // Полоса верхних вкладок уезжает, когда список листают вниз,
-                        // и возвращается на любом движении вверх.
+                        // Полоса верхних вкладок едет вместе с историями, уезжает при
+                        // прокрутке вниз и возвращается на любом движении вверх.
+                        updateTopTabsStoriesOffset();
                         mainTabsActivityController.onTopTabsScrolled(dy);
                     }
                     if (dy != 0) {
@@ -7090,6 +7094,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (dialogStoriesCell != null) {
             dialogStoriesCell.onResume();
         }
+        // Вернулись на вкладку чатов — полоса вкладок снова встаёт под истории.
+        updateTopTabsStoriesOffset();
         if (rightSlidingDialogContainer != null) {
             rightSlidingDialogContainer.onResume();
         }
@@ -12785,6 +12791,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     if (fragmentView != null) {
                         fragmentView.requestLayout();
                     }
+                    updateTopTabsStoriesOffset();
                 }
             });
             storiesVisibilityAnimator.setDuration(200);
@@ -12809,6 +12816,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 fragmentView.requestLayout();
                 fragmentView.invalidate();
             }
+            updateTopTabsStoriesOffset();
         }
     }
 
@@ -13989,7 +13997,32 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final boolean mainTabsVisible = !searching && (blurredView == null || blurredView.getBackground() == null || blurredView.getAlpha() < 0.01f || blurredView.getVisibility() == View.GONE);
         if (mainTabsActivityController != null) {
             mainTabsActivityController.setTabsVisible(mainTabsVisible);
+            updateTopTabsStoriesOffset();
         }
+    }
+
+    /**
+     * Верхние вкладки: полоса стоит под блоком историй и едет вместе с ним,
+     * пока список прокручивают. Без историй отступа нет.
+     */
+    private void updateTopTabsStoriesOffset() {
+        if (mainTabsActivityController == null || !MainTabsLayout.isTopTabs()) {
+            return;
+        }
+        mainTabsActivityController.setTopTabsStoriesOffset(topTabsStoriesOffset());
+    }
+
+    private int topTabsStoriesOffset() {
+        if (!MainTabsLayout.isTopTabs() || hasOnlySlefStories) {
+            return 0;
+        }
+        if (!(hasStories || animateToHasStories || dialogStoriesCellVisible)) {
+            return 0;
+        }
+        // Блок историй прижат к шапке с отступом 8dp, его видимая высота — 73dp.
+        final int full = Math.max(0, dp(DialogStoriesCell.HEIGHT_IN_DP) - dp(8));
+        final int offset = full + (int) scrollYOffset;
+        return Math.max(0, Math.min(full, offset));
     }
 
     private void checkUi_searchFieldVisibility() {

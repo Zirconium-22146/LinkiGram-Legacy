@@ -123,6 +123,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private int topTabsScrollAccum;
     /** Предыдущее значение «полоса должна быть видна» от активного фрагмента. */
     private boolean topTabsVisibleFlag = true;
+    /** Верхние вкладки: на сколько полоса опущена под блок историй. */
+    private int topTabsStoriesOffset;
+    private int insetTop;
 
 
     private IUpdateLayout updateLayout;
@@ -315,8 +318,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private void applyTabsWrapperBackground() {
         if (tabsViewWrapper == null) return;
         if (MainTabsLayout.isTopTabs()) {
-            // Полоса идёт под статус-бар: красим и её, иначе сверху будет дыра.
-            tabsViewWrapper.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            // Контейнер прозрачный и работает как обрезка: фон рисует сама полоса,
+            // иначе при уезде вкладок её цвет оставался бы на месте.
+            tabsViewWrapper.setBackground(null);
+            if (tabsView != null) {
+                tabsView.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
+            }
             setTabsNavStripVisible(false);
             return;
         }
@@ -577,6 +584,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 (topTabs ? Gravity.TOP : Gravity.BOTTOM) | Gravity.CENTER_HORIZONTAL, 0, 0, 0,
                 topTabs || colorOsNav || dockedTabs ? 0 : md3Nav ? 8 : 0));
         tabsViewWrapper.setClipToPadding(false);
+        tabsViewWrapper.setClipChildren(topTabs);
         // Linkigram Legacy: hide the wrapper too, otherwise the empty container keeps
         // reserving the height of the bar at the bottom of the screen.
         if (app.nimarkogram.messenger.NimarkoConfig.classicUi) {
@@ -1090,6 +1098,26 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
     }
 
+    /** Истории над вкладками: полоса встаёт сразу под ними, пока они видны. */
+    public void setTopTabsStoriesOffset(int offsetPx) {
+        if (!MainTabsLayout.isTopTabs()) {
+            return;
+        }
+        if (topTabsStoriesOffset == offsetPx) {
+            return;
+        }
+        topTabsStoriesOffset = offsetPx;
+        if (tabsViewWrapper == null) {
+            return;
+        }
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tabsViewWrapper.getLayoutParams();
+        final int topMargin = insetTop + ActionBar.getCurrentActionBarHeight() + offsetPx;
+        if (lp.topMargin != topMargin) {
+            lp.topMargin = topMargin;
+            tabsViewWrapper.setLayoutParams(lp);
+        }
+    }
+
     public void selectTab(int position, boolean animated) {
         if (MainTabsLayout.isTopTabs() && topTabsHiddenByScroll) {
             topTabsHiddenByScroll = false;
@@ -1201,8 +1229,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             viewPager.setLayoutParams(lp);
         }
 
-        // Полоса встаёт ровно под шапкой: статус-бар + высота ActionBar.
-        final int tabsTop = systemInsets.top + ActionBar.getCurrentActionBarHeight();
+        insetTop = systemInsets.top;
+        // Полоса встаёт под шапкой: статус-бар + высота ActionBar + блок историй, если он есть.
+        final int tabsTop = systemInsets.top + ActionBar.getCurrentActionBarHeight() + topTabsStoriesOffset;
         ViewGroup.MarginLayoutParams wrapperLp = (ViewGroup.MarginLayoutParams) tabsViewWrapper.getLayoutParams();
         if (wrapperLp.topMargin != tabsTop || wrapperLp.bottomMargin != 0) {
             wrapperLp.topMargin = tabsTop;
@@ -1443,19 +1472,21 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private void checkUi_tabsPosition() {
         checkUi_miniPlayer();
         if (MainTabsLayout.isTopTabs()) {
-            // Верхние вкладки уезжают под шапку, пока список прокручивают вниз,
-            // и возвращаются, когда список прокручивают обратно вверх.
+            // Верхние вкладки уезжают вверх и прячутся за краем своего контейнера,
+            // пока список прокручивают вниз, и возвращаются при движении вверх.
+            // Контейнер неподвижен и обрезает полосу по верхней границе, поэтому
+            // она не наползает на шапку и не просвечивает историями и списком.
             final float factor = animatorTabsVisible.getFloatValue();
             final boolean shown = factor > 0.001f;
-            tabsViewWrapper.setTranslationY(-(dp(MainTabsLayout.TOP_TABS_HEIGHT_DP) + dp(2)) * (1f - factor));
-            tabsViewWrapper.setAlpha(factor);
-            // Спрятанная полоса не должна перехватывать касания шапки.
-            tabsViewWrapper.setVisibility(shown ? View.VISIBLE : View.GONE);
-            tabsViewWrapper.setClickable(shown);
+            tabsView.setTranslationY(-dp(MainTabsLayout.TOP_TABS_HEIGHT_DP) * (1f - factor));
             tabsView.setClickable(factor > 0.99f);
             tabsView.setEnabled(factor > 0.99f);
             tabsView.setAlpha(1f);
             tabsView.setVisibility(View.VISIBLE);
+            tabsViewWrapper.setTranslationY(0);
+            tabsViewWrapper.setAlpha(1f);
+            tabsViewWrapper.setVisibility(shown ? View.VISIBLE : View.GONE);
+            tabsViewWrapper.setClickable(shown);
             return;
         }
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
@@ -1558,6 +1589,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         @Override
         public void onTopTabsScrolled(int dy) {
             MainTabsActivity.this.onTopTabsScrolled(dy);
+        }
+
+        @Override
+        public void setTopTabsStoriesOffset(int offsetPx) {
+            MainTabsActivity.this.setTopTabsStoriesOffset(offsetPx);
         }
     }
 
