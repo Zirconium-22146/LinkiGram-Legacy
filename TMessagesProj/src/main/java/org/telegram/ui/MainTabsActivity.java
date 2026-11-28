@@ -1107,14 +1107,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return;
         }
         topTabsStoriesOffset = offsetPx;
-        if (tabsViewWrapper == null) {
-            return;
-        }
-        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) tabsViewWrapper.getLayoutParams();
-        final int topMargin = insetTop + ActionBar.getCurrentActionBarHeight() + offsetPx;
-        if (lp.topMargin != topMargin) {
-            lp.topMargin = topMargin;
-            tabsViewWrapper.setLayoutParams(lp);
+        if (tabsViewWrapper != null) {
+            // Сдвиг трансляцией, а не отступами: при прокрутке это каждый кадр,
+            // и пересборка разметки здесь ни к чему.
+            tabsViewWrapper.setTranslationY(offsetPx);
         }
     }
 
@@ -1230,8 +1226,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
 
         insetTop = systemInsets.top;
-        // Полоса встаёт под шапкой: статус-бар + высота ActionBar + блок историй, если он есть.
-        final int tabsTop = systemInsets.top + ActionBar.getCurrentActionBarHeight() + topTabsStoriesOffset;
+        // Полоса встаёт под шапкой: статус-бар + высота ActionBar. Истории, если они
+        // есть, опускают её отдельной трансляцией в setTopTabsStoriesOffset().
+        final int tabsTop = systemInsets.top + ActionBar.getCurrentActionBarHeight();
         ViewGroup.MarginLayoutParams wrapperLp = (ViewGroup.MarginLayoutParams) tabsViewWrapper.getLayoutParams();
         if (wrapperLp.topMargin != tabsTop || wrapperLp.bottomMargin != 0) {
             wrapperLp.topMargin = tabsTop;
@@ -1483,7 +1480,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             tabsView.setEnabled(factor > 0.99f);
             tabsView.setAlpha(1f);
             tabsView.setVisibility(View.VISIBLE);
-            tabsViewWrapper.setTranslationY(0);
+            tabsViewWrapper.setTranslationY(topTabsStoriesOffset);
             tabsViewWrapper.setAlpha(1f);
             tabsViewWrapper.setVisibility(shown ? View.VISIBLE : View.GONE);
             tabsViewWrapper.setClickable(shown);
