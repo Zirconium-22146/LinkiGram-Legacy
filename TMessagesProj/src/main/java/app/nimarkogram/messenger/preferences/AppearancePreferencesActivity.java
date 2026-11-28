@@ -124,6 +124,8 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
                 || app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
                 || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled();
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        // Панель верхних/нижних вкладок — первой строкой, чтобы её нельзя было не найти.
+        items.add(UItem.asButton(bottomTabsRow, getString(R.string.NM_TP_Title), getMainTabsPanelValue()));
         items.add(SettingsHelper.asSwitchCG(linkiYouRow, getString(R.string.NM_LinkiGramYou),
                         getString(R.string.LinkiClientMaterialDescription))
                 .setChecked(app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()));
@@ -138,7 +140,6 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
         items.add(UItem.asButton(2002, getString(R.string.LF_Menu)));
         items.add(UItem.asButton(iconPackRow, getString(R.string.AP_IconReplacements), getIconPackValueText()));
         items.add(UItem.asButton(SETTINGS_ICON_COLORS, getString(R.string.LinkiSettingsIconColors), getSettingsIconColorValue()));
-        items.add(UItem.asButton(bottomTabsRow, getString(R.string.NM_TP_Title), getMainTabsPanelValue()));
         items.add(UItem.asButton(oneUISwitchesRow, getString(R.string.NM_SwitchStyle), getSwitchStyleValueText()).setEnabled(!linkiYou));
         items.add(UItem.asButton(MATERIAL_GROUP, getString(R.string.NM_Style_Material),
                 styleCount(AppearanceConfig.MATERIAL_KEYS) + "/" + AppearanceConfig.MATERIAL_KEYS.length));

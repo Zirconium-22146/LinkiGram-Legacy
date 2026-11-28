@@ -4635,6 +4635,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final int firstViewTop = topChild != null ? topChild.getTop() : 0;
                     final boolean shadowVisible = !(firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(5)) >= viewPage.listView.getPaddingTop());
                     animatorShadowVisible.setValue(shadowVisible, true);
+                    if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
+                        // Полоса верхних вкладок уезжает, когда список листают вниз,
+                        // и возвращается на любом движении вверх.
+                        mainTabsActivityController.onTopTabsScrolled(dy);
+                    }
                     if (dy != 0) {
                         checkUi_searchButtonVisibility();
                         if (scrollableViewNoiseSuppressor != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

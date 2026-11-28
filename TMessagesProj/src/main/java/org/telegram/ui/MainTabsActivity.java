@@ -117,6 +117,12 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private static final int ANIMATOR_ID_TABS_VISIBLE = 0;
     private final BoolAnimator animatorTabsVisible = new BoolAnimator(ANIMATOR_ID_TABS_VISIBLE,
         this, CubicBezierInterpolator.EASE_OUT_QUINT, 380, true);
+    /** Верхние вкладки: полоса спрятана, пока список чатов прокручивают вниз. */
+    private boolean topTabsHiddenByScroll;
+    /** Накопленное смещение списка: полоса не дёргается от каждого пикселя. */
+    private int topTabsScrollAccum;
+    /** Предыдущее значение «полоса должна быть видна» от активного фрагмента. */
+    private boolean topTabsVisibleFlag = true;
 
 
     private IUpdateLayout updateLayout;
@@ -391,6 +397,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         refreshTabsLiquidGlass();
         checkContactsTabBadge();
         checkUnreadCount(true);
+        // Вернулись из чата/настроек — полоса верхних вкладок снова на месте.
+        if (MainTabsLayout.isTopTabs() && topTabsHiddenByScroll) {
+            topTabsHiddenByScroll = false;
+            topTabsScrollAccum = 0;
+            topTabsVisibleFlag = true;
+            animatorTabsVisible.setValue(true, false);
+        }
 
         showAccountChangeHint();
     }
@@ -1014,7 +1027,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             args.putBoolean("needPhonebook", true);
             args.putBoolean("needFinishFragment", false);
             args.putBoolean("hasMainTabs", true);
-            return new ContactsActivity(args);
+            ContactsActivity contactsActivity = new ContactsActivity(args);
+            contactsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            return contactsActivity;
         } else if (position == POSITION_CHANNELS) {
             // «Каналы» — тот же список чатов, но только каналы (без групп и чатов).
             Bundle args = new Bundle();
@@ -1027,7 +1042,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             Bundle args = new Bundle();
             args.putBoolean("needFinishFragment", false);
             args.putBoolean("hasMainTabs", true);
-            return new CallLogActivity(args);
+            CallLogActivity callLogActivity = new CallLogActivity(args);
+            callLogActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            return callLogActivity;
         } else if (position == POSITION_CHATS) {
             Bundle args = new Bundle();
             args.putBoolean("hasMainTabs", true);
@@ -1046,7 +1063,39 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     public GlassTabView[] tabs;
 
+    /**
+     * Прокрутка списка внутри вкладки: полоса верхних вкладок уезжает под шапку
+     * при движении вниз и возвращается при движении вверх. Небольшой порог
+     * отсекает дребезг касания, чтобы панель не мигала.
+     */
+    public void onTopTabsScrolled(int dy) {
+        if (!MainTabsLayout.isTopTabs() || dy == 0) {
+            return;
+        }
+        topTabsScrollAccum += dy;
+        if (!topTabsHiddenByScroll) {
+            if (topTabsScrollAccum > dp(8)) {
+                topTabsHiddenByScroll = true;
+                topTabsScrollAccum = 0;
+                animatorTabsVisible.setValue(false, true);
+            } else if (topTabsScrollAccum < 0) {
+                topTabsScrollAccum = 0;
+            }
+        } else if (topTabsScrollAccum < -dp(4)) {
+            topTabsHiddenByScroll = false;
+            topTabsScrollAccum = 0;
+            animatorTabsVisible.setValue(true, true);
+        } else if (topTabsScrollAccum > 0) {
+            topTabsScrollAccum = 0;
+        }
+    }
+
     public void selectTab(int position, boolean animated) {
+        if (MainTabsLayout.isTopTabs() && topTabsHiddenByScroll) {
+            topTabsHiddenByScroll = false;
+            topTabsScrollAccum = 0;
+            animatorTabsVisible.setValue(true, animated);
+        }
         for (int a = 0; a < tabs.length; a++) {
             GlassTabView tab = tabs[a];
             tab.setSelected(indexToPosition(a) == position, animated);
@@ -1394,13 +1443,19 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private void checkUi_tabsPosition() {
         checkUi_miniPlayer();
         if (MainTabsLayout.isTopTabs()) {
-            // Верхние вкладки не прячутся при прокрутке и не сдвигаются вниз.
-            tabsViewWrapper.setTranslationY(0);
-            tabsView.setClickable(true);
-            tabsView.setEnabled(true);
+            // Верхние вкладки уезжают под шапку, пока список прокручивают вниз,
+            // и возвращаются, когда список прокручивают обратно вверх.
+            final float factor = animatorTabsVisible.getFloatValue();
+            final boolean shown = factor > 0.001f;
+            tabsViewWrapper.setTranslationY(-(dp(MainTabsLayout.TOP_TABS_HEIGHT_DP) + dp(2)) * (1f - factor));
+            tabsViewWrapper.setAlpha(factor);
+            // Спрятанная полоса не должна перехватывать касания шапки.
+            tabsViewWrapper.setVisibility(shown ? View.VISIBLE : View.GONE);
+            tabsViewWrapper.setClickable(shown);
+            tabsView.setClickable(factor > 0.99f);
+            tabsView.setEnabled(factor > 0.99f);
             tabsView.setAlpha(1f);
             tabsView.setVisibility(View.VISIBLE);
-            tabsViewWrapper.setVisibility(View.VISIBLE);
             return;
         }
         final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
@@ -1491,7 +1546,18 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private class MainTabsActivityControllerImpl implements MainTabsActivityController {
         @Override
         public void setTabsVisible(boolean visible) {
-            animatorTabsVisible.setValue(visible, true);
+            if (visible && !topTabsVisibleFlag && MainTabsLayout.isTopTabs()) {
+                // Поиск/переход закрылись — полоса снова нужна на месте.
+                topTabsHiddenByScroll = false;
+                topTabsScrollAccum = 0;
+            }
+            topTabsVisibleFlag = visible;
+            animatorTabsVisible.setValue(visible && !topTabsHiddenByScroll, true);
+        }
+
+        @Override
+        public void onTopTabsScrolled(int dy) {
+            MainTabsActivity.this.onTopTabsScrolled(dy);
         }
     }
 

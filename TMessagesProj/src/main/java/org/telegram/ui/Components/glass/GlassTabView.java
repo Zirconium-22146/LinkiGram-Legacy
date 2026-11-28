@@ -107,6 +107,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private boolean materialMainTab;
     private boolean colorOsMainTab;
     private boolean stackedMainTab;
+    /** Верхние (классические) вкладки: иконка и подпись крупнее, чем у нижней панели. */
+    private boolean classicTopTab;
     private void applyMaterialMainTab() {
         materialMainTab = app.nimarkogram.messenger.appearance.AppearanceConfig.newNavigationBarStyle();
         if (!materialMainTab) return;
@@ -144,19 +146,20 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         materialMainTab = false;
         colorOsMainTab = false;
         stackedMainTab = true;
+        classicTopTab = true;
         setSkipDrawSelector(true);
-        imageView.setLayoutParams(LayoutHelper.createFrame(20, 20, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 5, 0, 0));
+        imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 6, 0, 0));
         if (backupImageView != null) {
-            backupImageView.setLayoutParams(LayoutHelper.createFrame(20, 20, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 5, 0, 0));
+            backupImageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 0, 6, 0, 0));
         }
-        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11f);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f);
         textView.setTypeface(AndroidUtilities.bold());
         textView.setIncludeFontPadding(false);
         textView.setLetterSpacing(0f);
         textView.setGravity(Gravity.CENTER);
         textView.setAlpha(1f);
-        textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 14, Gravity.TOP, 2, 25, 2, 0));
-        defaultTextPaint.setTextSize(dp(11));
+        textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 17, Gravity.TOP, 2, 30, 2, 0));
+        defaultTextPaint.setTextSize(dp(13));
         imageView.setColorFilter(new PorterDuffColorFilter(colorDefault, PorterDuff.Mode.SRC_IN));
         updateNavigationColors();
         applyColors();
@@ -789,7 +792,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                     Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider), PorterDuff.Mode.SRC_IN));
         } catch (Exception ignore) {
         }
-        addView(iv, stackedMainTab
+        addView(iv, classicTopTab
+                ? LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 6, 0, 0)
+                : stackedMainTab
                 ? LayoutHelper.createFrame(20, 20, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 5, 0, 0)
                 : materialMainTab
                 ? mainIconLayout(24)

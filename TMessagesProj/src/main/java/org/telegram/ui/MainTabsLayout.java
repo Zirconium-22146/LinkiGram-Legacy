@@ -48,8 +48,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         updateSelectorColor();
     }
 
-    /** Высота полосы вкладок в dp: заметно ниже шапки (56dp). */
-    public static final int TOP_TABS_HEIGHT_DP = 42;
+    /** Высота полосы вкладок в dp: заметно ниже шапки (56dp), но удобная для пальца. */
+    public static final int TOP_TABS_HEIGHT_DP = 50;
 
     /** Сколько полоса вкладок занимает сверху (0, если вкладки снизу). */
     public static int topTabsHeight() {
@@ -520,8 +520,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 final int barBottom = getHeight();
                 final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
                 final float sWidth = getInterpolatedWidthByX(x, this);
-                final float barWidth = Math.max(dp(16), Math.min(dp(26), sWidth * 0.55f));
-                final float barHeight = dp(2.5f);
+                final float barWidth = Math.max(dp(20), Math.min(dp(34), sWidth * 0.55f));
+                final float barHeight = dp(3);
                 selectorRect.set(x - barWidth / 2f, barBottom - barHeight,
                         x + barWidth / 2f, barBottom);
                 canvas.drawRoundRect(selectorRect, barHeight / 2f, barHeight / 2f, selectorPaint);

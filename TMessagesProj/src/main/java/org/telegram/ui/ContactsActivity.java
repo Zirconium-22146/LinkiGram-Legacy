@@ -111,6 +111,12 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     public void openMainTabsSearch() {
         if (searchItem != null) searchItem.performClick();
     }
+
+    private MainTabsActivityController mainTabsActivityController;
+
+    public void setMainTabsActivityController(MainTabsActivityController controller) {
+        mainTabsActivityController = controller;
+    }
     private final int ADDITIONAL_LIST_HEIGHT_DP = Build.VERSION.SDK_INT >= 31 ? 48 : 0;
     private static final int ANIMATOR_ID_SECTION_LETTERS = 0;
 
@@ -755,6 +761,10 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
+                    // Полоса верхних вкладок уезжает при прокрутке вниз и возвращается вверх.
+                    mainTabsActivityController.onTopTabsScrolled(dy);
+                }
                 if (floatingButton != null && !searching) {
                     boolean goingDown = dy > 0;
                     if (dy != 0 && scrollUpdated && (goingDown || scrollingManually)) {

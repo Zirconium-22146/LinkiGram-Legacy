@@ -116,6 +116,12 @@ import androidx.recyclerview.widget.RecyclerView;
 
 public class CallLogActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, MainTabsActivity.TabFragmentDelegate {
 
+	private MainTabsActivityController mainTabsActivityController;
+
+	public void setMainTabsActivityController(MainTabsActivityController controller) {
+		mainTabsActivityController = controller;
+	}
+
 	private EmptyTextProgressView emptyView;
 	private LinearLayoutManager layoutManager;
 	private UniversalRecyclerView listView;
@@ -799,6 +805,10 @@ public class CallLogActivity extends BaseFragment implements NotificationCenter.
 
 			@Override
 			public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+				if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
+					// Полоса верхних вкладок уезжает при прокрутке вниз и возвращается вверх.
+					mainTabsActivityController.onTopTabsScrolled(dy);
+				}
 				int firstVisibleItem = layoutManager.findFirstVisibleItemPosition();
 				int visibleItemCount = firstVisibleItem == RecyclerView.NO_POSITION ? 0 : Math.abs(layoutManager.findLastVisibleItemPosition() - firstVisibleItem) + 1;
 				if (visibleItemCount > 0) {
