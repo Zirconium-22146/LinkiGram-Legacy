@@ -4643,15 +4643,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final boolean shadowVisible = !(firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(5)) >= viewPage.listView.getPaddingTop());
                     animatorShadowVisible.setValue(shadowVisible, true);
                     if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
-                        // Полоса верхних вкладок уезжает при прокрутке вниз. Возвращается
-                        // она либо когда блок историй уже уехал из-под шапки, либо когда
-                        // список снова в самом верху — иначе она накрыла бы подписи историй.
-                        final boolean storiesOnScreen = topTabsStoriesOffset() > 0;
-                        final boolean atTop = (int) scrollYOffset == 0;
+                        // Полоса верхних вкладок едет вместе с блоком историй: уезжает,
+                        // когда список прокручивают вниз, и возвращается при движении вверх.
                         updateTopTabsStoriesOffset();
-                        if (dy > 0 || atTop || !storiesOnScreen) {
-                            mainTabsActivityController.onTopTabsScrolled(dy);
-                        }
+                        mainTabsActivityController.onTopTabsScrolled(dy);
                     }
                     if (dy != 0) {
                         checkUi_searchButtonVisibility();
@@ -14022,21 +14017,21 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     }
 
     /**
-     * На сколько опустить полосу вкладок, чтобы она целиком встала под блоком
-     * историй: берём полную высоту блока, а не его видимую часть, иначе полоса
-     * заезжает на подписи историй внизу. Пока список прокручивают, полоса
-     * поднимается вместе с блоком и в конце прячется совсем.
+     * На сколько опустить полосу вкладок. Полоса цепляется за нижний край блока
+     * историй, а не за заранее посчитанную высоту: когда блок схлопывается при
+     * прокрутке, подписи уезжают вверх, и полоса едет ровно за ними — ничего не
+     * обрезается и не остаётся щели. Сверху отступ ограничен полной высотой
+     * блока, иначе при пружине полоса налезла бы на список чатов.
      */
     private int topTabsStoriesOffset() {
-        if (!MainTabsLayout.isTopTabs() || hasOnlySlefStories) {
+        if (!MainTabsLayout.isTopTabs() || dialogStoriesCell == null || actionBar == null
+                || dialogStoriesCell.getVisibility() != View.VISIBLE) {
             return 0;
         }
-        if (!(hasStories || animateToHasStories || dialogStoriesCellVisible)) {
-            return 0;
-        }
-        final int full = dp(DialogStoriesCell.HEIGHT_IN_DP);
-        final int offset = full + (int) scrollYOffset;
-        return Math.max(0, Math.min(full, offset));
+        final int contentTop = actionBar.getMeasuredHeight();
+        final int storiesTop = dialogStoriesCell.getTop() > 0 ? dialogStoriesCell.getTop() : contentTop;
+        final float bottom = storiesTop + dialogStoriesCell.getHeight() + dialogStoriesCell.getTranslationY();
+        return Math.max(0, Math.min(dp(DialogStoriesCell.HEIGHT_IN_DP), Math.round(bottom - contentTop)));
     }
 
     private void checkUi_searchFieldVisibility() {
