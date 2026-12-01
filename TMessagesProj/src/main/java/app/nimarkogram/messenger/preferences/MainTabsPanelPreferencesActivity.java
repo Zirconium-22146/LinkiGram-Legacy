@@ -34,7 +34,7 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        final int[] order = NimarkoConfig.getMainTabsOrder();
+        final int[] order = NimarkoConfig.getTopTabsOrder();
 
         items.add(UItem.asHeader(LocaleController.getString(R.string.NM_TP_Order)));
         for (int slot = 0; slot < 4; slot++) {
@@ -72,7 +72,7 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
         final int id = item.id;
         if (id >= ID_SLOT_FIRST && id < ID_SLOT_FIRST + 4) {
             final int slot = id - ID_SLOT_FIRST;
-            final int[] order = NimarkoConfig.getMainTabsOrder();
+            final int[] order = NimarkoConfig.getTopTabsOrder();
             final ArrayList<String> options = new ArrayList<>();
             for (int tab = 0; tab < 4; tab++) {
                 options.add(tabName(tab));
@@ -83,7 +83,7 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
                             return;
                         }
                         // Вкладки меняются местами, чтобы ни одна не пропала.
-                        NimarkoConfig.swapMainTabsOrder(order, slot, chosen);
+                        NimarkoConfig.swapTopTabsOrder(order, slot, chosen);
                         if (listView != null && listView.adapter != null) {
                             listView.adapter.update(true);
                         }
@@ -109,7 +109,7 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
             }
             rebuildMainTabs();
         } else if (id == ID_RESET) {
-            NimarkoConfig.setMainTabsOrder(NimarkoConfig.MAIN_TABS_DEFAULT_ORDER.clone());
+            NimarkoConfig.setTopTabsOrder(NimarkoConfig.MAIN_TABS_DEFAULT_ORDER.clone());
             NimarkoConfig.setMainTabsShowContacts(true);
             NimarkoConfig.setMainTabsShowChannels(true);
             NimarkoConfig.setMainTabsShowCalls(true);

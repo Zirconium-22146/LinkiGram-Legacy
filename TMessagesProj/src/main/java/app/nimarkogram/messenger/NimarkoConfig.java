@@ -1171,13 +1171,17 @@ public final class NimarkoConfig {
 
     /** Порядок по умолчанию: Чаты · Контакты · Каналы · Звонки. */
     public static final int[] MAIN_TABS_DEFAULT_ORDER = new int[]{0, 1, 2, 3};
-    /** Расстановка вкладок по местам: числа — позиции вкладок (0 чаты, 1 контакты, 2 каналы, 3 звонки). */
-    private static String mainTabsOrder = getPreferences().getString("mainTabsOrder", "0,1,2,3");
+    /**
+     * Расстановка вкладок верхней панели по местам: числа — позиции вкладок
+     * (0 чаты, 1 контакты, 2 каналы, 3 звонки). Ключ отдельный от нижней панели
+     * You-темы, у которой своя раскладка в {@code mainTabsOrder}.
+     */
+    private static String topTabsOrderValue = getPreferences().getString("topTabsOrder", "0,1,2,3");
 
-    public static int[] getMainTabsOrder() {
+    public static int[] getTopTabsOrder() {
         final int[] order = new int[]{0, 1, 2, 3};
         try {
-            final String[] parts = mainTabsOrder.split(",");
+            final String[] parts = topTabsOrderValue.split(",");
             final boolean[] used = new boolean[4];
             int index = 0;
             for (String part : parts) {
@@ -1196,7 +1200,7 @@ public final class NimarkoConfig {
         return order;
     }
 
-    public static void setMainTabsOrder(int[] order) {
+    public static void setTopTabsOrder(int[] order) {
         final StringBuilder out = new StringBuilder();
         for (int i = 0; i < order.length; i++) {
             if (i > 0) {
@@ -1204,12 +1208,12 @@ public final class NimarkoConfig {
             }
             out.append(order[i]);
         }
-        mainTabsOrder = out.toString();
-        getEditor().putString("mainTabsOrder", mainTabsOrder).apply();
+        topTabsOrderValue = out.toString();
+        getEditor().putString("topTabsOrder", topTabsOrderValue).apply();
     }
 
     /** Меняет местами вкладку на месте slot с вкладкой tab. */
-    public static void swapMainTabsOrder(int[] order, int slot, int tab) {
+    public static void swapTopTabsOrder(int[] order, int slot, int tab) {
         for (int i = 0; i < order.length; i++) {
             if (order[i] == tab) {
                 final int tmp = order[slot];
@@ -1218,7 +1222,7 @@ public final class NimarkoConfig {
                 break;
             }
         }
-        setMainTabsOrder(order);
+        setTopTabsOrder(order);
     }
 
     /** Боковое меню (шторка) вместо пунктов в шапке списка чатов. */

@@ -470,7 +470,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabs[INDEX_CALLS].setOnLongClickListener(this::openCallsSelector);
 
         // Расстановку вкладок задаёт пользователь в настройках панели.
-        final int[] tabOrder = app.nimarkogram.messenger.NimarkoConfig.getMainTabsOrder();
+        final int[] tabOrder = app.nimarkogram.messenger.NimarkoConfig.getTopTabsOrder();
         for (int index : tabOrder) {
             final GlassTabView view = tabs[index];
 

@@ -515,7 +515,7 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
 
     private String getMainTabsPanelValue() {
         // В подзаголовке — нынешняя расстановка вкладок: какая идёт первой и т.д.
-        final int[] order = NimarkoConfig.getMainTabsOrder();
+        final int[] order = NimarkoConfig.getTopTabsOrder();
         final StringBuilder value = new StringBuilder();
         for (int i = 0; i < order.length; i++) {
             if (i > 0) {
