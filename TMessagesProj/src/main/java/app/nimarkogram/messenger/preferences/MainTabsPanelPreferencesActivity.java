@@ -14,13 +14,13 @@ import app.nimarkogram.messenger.preferences.helpers.PopupHelper;
 import app.nimarkogram.messenger.preferences.helpers.SettingsHelper;
 
 /**
- * LinkiGram Legacy 1.4: панель вкладок — положение, состав и третья вкладка.
- * Любая правка пересобирает главный экран, чтобы инсеты и отступы контента
- * пересчитались под новое положение полосы.
+ * LinkiGram Legacy 1.4: панель вкладок — расстановка, состав и третья вкладка.
+ * Сама панель всегда стоит сверху, под шапкой; настраивается только то, какая
+ * вкладка на каком месте и какие вкладки вообще показывать.
  */
 public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
 
-    private static final int ID_POSITION = 1;
+    private static final int ID_SLOT_FIRST = 10;
     private static final int ID_SHOW_CONTACTS = 2;
     private static final int ID_SHOW_CHANNELS = 3;
     private static final int ID_SHOW_CALLS = 4;
@@ -34,10 +34,15 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
 
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-        items.add(UItem.asHeader(LocaleController.getString(R.string.NM_TP_Position)));
-        items.add(UItem.asButton(ID_POSITION,
-                LocaleController.getString(R.string.NM_TP_Position), getPositionValue()));
-        items.add(UItem.asShadow(LocaleController.getString(R.string.NM_TP_PositionDesc)));
+        final int[] order = NimarkoConfig.getMainTabsOrder();
+
+        items.add(UItem.asHeader(LocaleController.getString(R.string.NM_TP_Order)));
+        for (int slot = 0; slot < 4; slot++) {
+            items.add(UItem.asButton(ID_SLOT_FIRST + slot,
+                    LocaleController.getString(R.string.NM_TP_SlotPrefix) + " " + (slot + 1),
+                    tabName(order[slot])));
+        }
+        items.add(UItem.asShadow(LocaleController.getString(R.string.NM_TP_OrderDesc)));
 
         items.add(UItem.asHeader(LocaleController.getString(R.string.NM_TP_Visible)));
         items.add(UItem.asCheck(ID_SHOW_CONTACTS,
@@ -65,17 +70,23 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
     @Override
     public void onClick(UItem item, View view, int position, float x, float y) {
         final int id = item.id;
-        if (id == ID_POSITION) {
+        if (id >= ID_SLOT_FIRST && id < ID_SLOT_FIRST + 4) {
+            final int slot = id - ID_SLOT_FIRST;
+            final int[] order = NimarkoConfig.getMainTabsOrder();
             final ArrayList<String> options = new ArrayList<>();
-            options.add(LocaleController.getString(R.string.NM_TP_PositionTop));
-            options.add(LocaleController.getString(R.string.NM_TP_PositionBottom));
-            PopupHelper.show(options, LocaleController.getString(R.string.NM_TP_Position),
-                    NimarkoConfig.mainTabsPosition, getContext(), i -> {
-                        if (NimarkoConfig.mainTabsPosition == i) {
+            for (int tab = 0; tab < 4; tab++) {
+                options.add(tabName(tab));
+            }
+            PopupHelper.show(options, LocaleController.getString(R.string.NM_TP_SlotPrefix) + " " + (slot + 1),
+                    order[slot], getContext(), chosen -> {
+                        if (order[slot] == chosen) {
                             return;
                         }
-                        NimarkoConfig.setMainTabsPosition(i);
-                        updateButtonValue(view, getPositionValue());
+                        // Вкладки меняются местами, чтобы ни одна не пропала.
+                        NimarkoConfig.swapMainTabsOrder(order, slot, chosen);
+                        if (listView != null && listView.adapter != null) {
+                            listView.adapter.update(true);
+                        }
                         rebuildMainTabs();
                     });
         } else if (id == ID_SHOW_CONTACTS) {
@@ -98,7 +109,7 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
             }
             rebuildMainTabs();
         } else if (id == ID_RESET) {
-            NimarkoConfig.setMainTabsPosition(NimarkoConfig.MAIN_TABS_POSITION_TOP);
+            NimarkoConfig.setMainTabsOrder(NimarkoConfig.MAIN_TABS_DEFAULT_ORDER.clone());
             NimarkoConfig.setMainTabsShowContacts(true);
             NimarkoConfig.setMainTabsShowChannels(true);
             NimarkoConfig.setMainTabsShowCalls(true);
@@ -110,9 +121,19 @@ public class MainTabsPanelPreferencesActivity extends BasePreferencesActivity {
         }
     }
 
-    private String getPositionValue() {
-        return LocaleController.getString(NimarkoConfig.mainTabsPosition == NimarkoConfig.MAIN_TABS_POSITION_TOP
-                ? R.string.NM_TP_PositionValueTop : R.string.NM_TP_PositionValueBottom);
+    /** Название вкладки по её позиции в пейджере. */
+    private String tabName(int tab) {
+        switch (tab) {
+            case 0:
+                return LocaleController.getString(R.string.MainTabsChats);
+            case 1:
+                return LocaleController.getString(R.string.MainTabsContacts);
+            case 2:
+                return NimarkoConfig.mainTabsThirdXcfg
+                        ? "X-CFG" : LocaleController.getString(R.string.FilterChannels);
+            default:
+                return LocaleController.getString(R.string.MainTabsCalls);
+        }
     }
 
     private void updateButtonValue(View view, String value) {

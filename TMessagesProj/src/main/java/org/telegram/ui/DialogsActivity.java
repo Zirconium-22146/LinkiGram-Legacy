@@ -1360,6 +1360,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             notifyHeightChanged();
             updateFloatingButtonOffset();
             updateContextViewPosition();
+            // После разметки полоса вкладок встаёт под блоком историй.
+            updateTopTabsStoriesOffset();
         }
 
         @Override
@@ -1680,6 +1682,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 containersAlpha = 1f - progressToDialogStoriesCell;
             } else {
                 dialogStoriesCell.setTranslationY(Math.max(scrollYOffset, -getMaxScrollYOffsetWithoutSearch()) + storiesYOffset + storiesOverscroll / 2f - dp(8));
+                updateTopTabsStoriesOffset();
                 dialogStoriesCell.setProgressToCollapse(p, !rightSlidingDialogContainer.hasFragment());
                 if (!animateToHasStories) {
                     containersAlpha = 1f - progressToDialogStoriesCell;
@@ -1691,6 +1694,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else {
             if (hasOnlySlefStories) {
                 dialogStoriesCell.setTranslationY(-dp(DialogStoriesCell.HEIGHT_IN_DP) + Math.max(scrollYOffset, -getMaxScrollYOffsetWithoutSearch()) - dp(8));
+                updateTopTabsStoriesOffset();
                 dialogStoriesCell.setProgressToCollapse(1f);
                 dialogStoriesCell.setClipTop((int) (AndroidUtilities.statusBarHeight - dialogStoriesCell.getY()));
             }
@@ -4639,10 +4643,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final boolean shadowVisible = !(firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(5)) >= viewPage.listView.getPaddingTop());
                     animatorShadowVisible.setValue(shadowVisible, true);
                     if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
-                        // Полоса верхних вкладок едет вместе с историями, уезжает при
-                        // прокрутке вниз и возвращается на любом движении вверх.
+                        // Полоса верхних вкладок уезжает при прокрутке вниз. Возвращается
+                        // она либо когда блок историй уже уехал из-под шапки, либо когда
+                        // список снова в самом верху — иначе она накрыла бы подписи историй.
+                        final boolean storiesOnScreen = topTabsStoriesOffset() > 0;
+                        final boolean atTop = (int) scrollYOffset == 0;
                         updateTopTabsStoriesOffset();
-                        mainTabsActivityController.onTopTabsScrolled(dy);
+                        if (dy > 0 || atTop || !storiesOnScreen) {
+                            mainTabsActivityController.onTopTabsScrolled(dy);
+                        }
                     }
                     if (dy != 0) {
                         checkUi_searchButtonVisibility();
@@ -14012,6 +14021,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         mainTabsActivityController.setTopTabsStoriesOffset(topTabsStoriesOffset());
     }
 
+    /**
+     * На сколько опустить полосу вкладок, чтобы она целиком встала под блоком
+     * историй: берём полную высоту блока, а не его видимую часть, иначе полоса
+     * заезжает на подписи историй внизу. Пока список прокручивают, полоса
+     * поднимается вместе с блоком и в конце прячется совсем.
+     */
     private int topTabsStoriesOffset() {
         if (!MainTabsLayout.isTopTabs() || hasOnlySlefStories) {
             return 0;
@@ -14019,8 +14034,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (!(hasStories || animateToHasStories || dialogStoriesCellVisible)) {
             return 0;
         }
-        // Блок историй прижат к шапке с отступом 8dp, его видимая высота — 73dp.
-        final int full = Math.max(0, dp(DialogStoriesCell.HEIGHT_IN_DP) - dp(8));
+        final int full = dp(DialogStoriesCell.HEIGHT_IN_DP);
         final int offset = full + (int) scrollYOffset;
         return Math.max(0, Math.min(full, offset));
     }

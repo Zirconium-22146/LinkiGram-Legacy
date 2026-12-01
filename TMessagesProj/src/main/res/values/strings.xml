@@ -11874,12 +11874,9 @@
 <string name="NM_BT_TintOff">off</string>
 <string name="NM_BT_TintReset">Reset tint color</string>
 <string name="NM_TP_Title">Tab bar</string>
-<string name="NM_TP_Position">Tab bar position</string>
-<string name="NM_TP_PositionTop">Top, under the header</string>
-<string name="NM_TP_PositionBottom">Bottom</string>
-<string name="NM_TP_PositionValueTop">Top</string>
-<string name="NM_TP_PositionValueBottom">Bottom</string>
-<string name="NM_TP_PositionDesc">On top the tabs sit right under the header and the list starts below them. At the bottom they sit above the system navigation.</string>
+<string name="NM_TP_Order">Tab order</string>
+<string name="NM_TP_SlotPrefix">Tab</string>
+<string name="NM_TP_OrderDesc">Pick which tab sits in each slot. The bar itself always stays under the header.</string>
 <string name="NM_TP_Visible">Visible tabs</string>
 <string name="NM_TP_ShowContacts">Contacts</string>
 <string name="NM_TP_ShowChannels">Channels</string>

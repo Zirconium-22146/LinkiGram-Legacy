@@ -359,7 +359,9 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_TA_Master, "Enable text animation");
         labels.put(R.string.NM_TA_Spoiler, "Spoiler reveal");
         labels.put(R.string.NM_TA_Title, "Text animation");
-        labels.put(R.string.NM_TP_Position, "Tab bar position");
+        labels.put(R.string.NM_TP_Order, "Tab order");
+        labels.put(R.string.NM_TP_SlotPrefix, "Tab");
+        labels.put(R.string.NM_TP_OrderDesc, "Pick which tab sits in each slot. The bar itself stays under the header.");
         labels.put(R.string.NM_TP_ShowCalls, "Calls");
         labels.put(R.string.NM_TP_ShowChannels, "Channels");
         labels.put(R.string.NM_TP_ShowContacts, "Contacts");

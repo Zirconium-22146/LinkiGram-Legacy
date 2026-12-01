@@ -514,8 +514,29 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
     }
 
     private String getMainTabsPanelValue() {
-        return getString(NimarkoConfig.mainTabsPosition == NimarkoConfig.MAIN_TABS_POSITION_TOP
-                ? R.string.NM_TP_PositionValueTop : R.string.NM_TP_PositionValueBottom);
+        // В подзаголовке — нынешняя расстановка вкладок: какая идёт первой и т.д.
+        final int[] order = NimarkoConfig.getMainTabsOrder();
+        final StringBuilder value = new StringBuilder();
+        for (int i = 0; i < order.length; i++) {
+            if (i > 0) {
+                value.append(" · ");
+            }
+            switch (order[i]) {
+                case 0:
+                    value.append(getString(R.string.MainTabsChats));
+                    break;
+                case 1:
+                    value.append(getString(R.string.MainTabsContacts));
+                    break;
+                case 2:
+                    value.append(NimarkoConfig.mainTabsThirdXcfg ? "X-CFG" : getString(R.string.FilterChannels));
+                    break;
+                default:
+                    value.append(getString(R.string.MainTabsCalls));
+                    break;
+            }
+        }
+        return value.toString();
     }
 
     private String getSwitchStyleValueText() {

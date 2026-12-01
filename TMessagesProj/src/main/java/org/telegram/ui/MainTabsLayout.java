@@ -61,8 +61,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
      * Панель живёт в MainTabsActivity под шапкой, над содержимым вкладки.
      */
     public static boolean isTopTabs() {
-        return app.nimarkogram.messenger.NimarkoConfig.mainTabsPosition
-                == app.nimarkogram.messenger.NimarkoConfig.MAIN_TABS_POSITION_TOP;
+        return true;
     }
 
     private static final float[] PASS_TEXT_SIZES_DP = {12f, 12f, 10f};

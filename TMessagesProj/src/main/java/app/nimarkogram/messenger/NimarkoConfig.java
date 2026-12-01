@@ -1134,31 +1134,20 @@ public final class NimarkoConfig {
         getEditor().putBoolean("showMainTabs", showMainTabs).putBoolean("bottomNavigationFloating", bottomNavigationFloating).apply();
     }
 
-    public static boolean isBottomNavigationHidden() { return !showMainTabs || isMainTabsOnTop(); }
-    public static boolean isBottomNavigationVisible() { return showMainTabs && !isMainTabsOnTop(); }
-    public static boolean isBottomNavigationFloating() { return showMainTabs && !isMainTabsOnTop() && bottomNavigationFloating; }
+    // LinkiGram Legacy 1.4: панель вкладок живёт только сверху, под шапкой.
+    // Нижнего «островка» больше нет — эти проверки навсегда отвечают «сверху».
+    public static boolean isBottomNavigationHidden() { return true; }
+    public static boolean isBottomNavigationVisible() { return false; }
+    public static boolean isBottomNavigationFloating() { return false; }
+    public static boolean isMainTabsOnTop() { return true; }
 
-    private static boolean isMainTabsOnTop() {
-        return mainTabsPosition == MAIN_TABS_POSITION_TOP;
-    }
+    // --- LinkiGram Legacy 1.4: панель вкладок (состав и расстановка) ---
 
-    // --- LinkiGram Legacy 1.4: панель вкладок (положение и состав) ---
-
-    /** 0 — вкладки сверху, под шапкой; 1 — снизу, над системной навигацией. */
-    public static final int MAIN_TABS_POSITION_TOP = 0;
-    public static final int MAIN_TABS_POSITION_BOTTOM = 1;
-
-    public static int mainTabsPosition = getPreferences().getInt("mainTabsPosition", MAIN_TABS_POSITION_TOP);
     public static boolean mainTabsShowContacts = getPreferences().getBoolean("mainTabsShowContacts", true);
     public static boolean mainTabsShowChannels = getPreferences().getBoolean("mainTabsShowChannels", true);
     public static boolean mainTabsShowCalls = getPreferences().getBoolean("mainTabsShowCalls", true);
     /** Третья вкладка — X-CFG (обход) вместо «Каналов». */
     public static boolean mainTabsThirdXcfg = getPreferences().getBoolean("mainTabsThirdXcfg", false);
-
-    public static void setMainTabsPosition(int position) {
-        mainTabsPosition = position;
-        getEditor().putInt("mainTabsPosition", position).apply();
-    }
 
     public static void setMainTabsShowContacts(boolean v) {
         mainTabsShowContacts = v;
@@ -1178,6 +1167,58 @@ public final class NimarkoConfig {
     public static void setMainTabsThirdXcfg(boolean v) {
         mainTabsThirdXcfg = v;
         getEditor().putBoolean("mainTabsThirdXcfg", v).apply();
+    }
+
+    /** Порядок по умолчанию: Чаты · Контакты · Каналы · Звонки. */
+    public static final int[] MAIN_TABS_DEFAULT_ORDER = new int[]{0, 1, 2, 3};
+    /** Расстановка вкладок по местам: числа — позиции вкладок (0 чаты, 1 контакты, 2 каналы, 3 звонки). */
+    private static String mainTabsOrder = getPreferences().getString("mainTabsOrder", "0,1,2,3");
+
+    public static int[] getMainTabsOrder() {
+        final int[] order = new int[]{0, 1, 2, 3};
+        try {
+            final String[] parts = mainTabsOrder.split(",");
+            final boolean[] used = new boolean[4];
+            int index = 0;
+            for (String part : parts) {
+                final int value = Integer.parseInt(part.trim());
+                if (value >= 0 && value < 4 && !used[value]) {
+                    order[index++] = value;
+                    used[value] = true;
+                }
+            }
+            if (index != 4) {
+                return MAIN_TABS_DEFAULT_ORDER.clone();
+            }
+        } catch (Exception ignore) {
+            return MAIN_TABS_DEFAULT_ORDER.clone();
+        }
+        return order;
+    }
+
+    public static void setMainTabsOrder(int[] order) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < order.length; i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            out.append(order[i]);
+        }
+        mainTabsOrder = out.toString();
+        getEditor().putString("mainTabsOrder", mainTabsOrder).apply();
+    }
+
+    /** Меняет местами вкладку на месте slot с вкладкой tab. */
+    public static void swapMainTabsOrder(int[] order, int slot, int tab) {
+        for (int i = 0; i < order.length; i++) {
+            if (order[i] == tab) {
+                final int tmp = order[slot];
+                order[slot] = tab;
+                order[i] = tmp;
+                break;
+            }
+        }
+        setMainTabsOrder(order);
     }
 
     /** Боковое меню (шторка) вместо пунктов в шапке списка чатов. */

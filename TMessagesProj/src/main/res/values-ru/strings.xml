@@ -693,12 +693,9 @@
     <string name="NM_BT_TintOff">выкл</string>
     <string name="NM_BT_TintReset">Сбросить цвет</string>
 <string name="NM_TP_Title">Панель вкладок</string>
-<string name="NM_TP_Position">Положение вкладок</string>
-<string name="NM_TP_PositionTop">Сверху, под шапкой</string>
-<string name="NM_TP_PositionBottom">Снизу</string>
-<string name="NM_TP_PositionValueTop">Сверху</string>
-<string name="NM_TP_PositionValueBottom">Снизу</string>
-<string name="NM_TP_PositionDesc">Сверху вкладки стоят прямо под шапкой, а список начинается ниже них. Снизу они над системной навигацией.</string>
+<string name="NM_TP_Order">Расстановка вкладок</string>
+<string name="NM_TP_SlotPrefix">Вкладка</string>
+<string name="NM_TP_OrderDesc">Выбери, какая вкладка стоит на каждом месте. Сама панель всегда остаётся под шапкой.</string>
 <string name="NM_TP_Visible">Видимые вкладки</string>
 <string name="NM_TP_ShowContacts">Контакты</string>
 <string name="NM_TP_ShowChannels">Каналы</string>
