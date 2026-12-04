@@ -5721,9 +5721,6 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         dialogStoriesCell.setOverscroll(storiesOverscroll);
         viewPage.listView.setViewsOffset(storiesOverscroll);
         viewPage.listView.setOverScrollMode(storiesOverscroll != 0 ? RecyclerView.OVER_SCROLL_NEVER : RecyclerView.OVER_SCROLL_ALWAYS);
-        // При жесте вниз блок историй растягивается через storiesOverscroll,
-        // а обычный onScrolled не вызывается. Синхронно двигаем панель за ним.
-        updateTopTabsStoriesOffset();
         fragmentView.invalidate();
         if (storiesOverscroll > dp(90) && !storiesOverscrollCalled) {
             if (dialogStoriesCell.openOverscrollSelectedStory()) {
