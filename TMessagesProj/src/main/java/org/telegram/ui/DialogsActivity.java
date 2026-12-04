@@ -5721,6 +5721,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         dialogStoriesCell.setOverscroll(storiesOverscroll);
         viewPage.listView.setViewsOffset(storiesOverscroll);
         viewPage.listView.setOverScrollMode(storiesOverscroll != 0 ? RecyclerView.OVER_SCROLL_NEVER : RecyclerView.OVER_SCROLL_ALWAYS);
+        // Растягивание историй не всегда вызывает onScrolled: синхронизируем
+        // полосу с их нижним краем во время самого жеста и обратной анимации.
+        updateTopTabsStoriesOffset();
         fragmentView.invalidate();
         if (storiesOverscroll > dp(90) && !storiesOverscrollCalled) {
             if (dialogStoriesCell.openOverscrollSelectedStory()) {
@@ -14020,8 +14023,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
      * На сколько опустить полосу вкладок. Полоса цепляется за нижний край блока
      * историй, а не за заранее посчитанную высоту: когда блок схлопывается при
      * прокрутке, подписи уезжают вверх, и полоса едет ровно за ними — ничего не
-     * обрезается и не остаётся щели. Сверху отступ ограничен полной высотой
-     * блока, иначе при пружине полоса налезла бы на список чатов.
+     * обрезается и не остаётся щели. При pull-жесте блок дополнительно
+     * опускается на storiesOverscroll / 2, поэтому ограничение учитывает это
+     * растяжение: обычный лимит высоты не должен оставлять полосу на историях.
      */
     private int topTabsStoriesOffset() {
         if (!MainTabsLayout.isTopTabs() || dialogStoriesCell == null || actionBar == null
@@ -14031,7 +14035,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final int contentTop = actionBar.getMeasuredHeight();
         final int storiesTop = dialogStoriesCell.getTop() > 0 ? dialogStoriesCell.getTop() : contentTop;
         final float bottom = storiesTop + dialogStoriesCell.getHeight() + dialogStoriesCell.getTranslationY();
-        return Math.max(0, Math.min(dp(DialogStoriesCell.HEIGHT_IN_DP), Math.round(bottom - contentTop)));
+        final int maxOffset = dp(DialogStoriesCell.HEIGHT_IN_DP)
+                + Math.max(0, Math.round(storiesOverscroll / 2f));
+        return Math.max(0, Math.min(maxOffset, Math.round(bottom - contentTop)));
     }
 
     private void checkUi_searchFieldVisibility() {
