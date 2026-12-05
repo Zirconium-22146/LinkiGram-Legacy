@@ -1319,8 +1319,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     // Верхние вкладки стоят под историями, поэтому сам блок историй
                     // прижат к шапке и полосу не учитывает.
                     final boolean storiesUnderHeader = child == dialogStoriesCell && MainTabsLayout.isTopTabs();
+                    // В поиске верхние вкладки скрыты, поэтому панель фильтров
+                    // не должна получать их отступ: иначе она наезжает на истории.
+                    final boolean ignoresTopTabs = child == fragmentSearchField
+                            || child == searchTabsAndFiltersLayout
+                            || storiesUnderHeader;
                     childTop = actionBar.getMeasuredHeight()
-                            + (child == fragmentSearchField || storiesUnderHeader ? 0 : topTabsOffset);
+                            + (ignoresTopTabs ? 0 : topTabsOffset);
                     if (child != fragmentSearchField && child != dialogStoriesCell && child != searchTabsAndFiltersLayout) {
                         childTop += searchFieldHeight();
                     }
