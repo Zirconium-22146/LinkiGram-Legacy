@@ -124,6 +124,8 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
                 || app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
                 || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled();
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
+        // Панель верхних/нижних вкладок — первой строкой, чтобы её нельзя было не найти.
+        items.add(UItem.asButton(bottomTabsRow, getString(R.string.NM_TP_Title), getMainTabsPanelValue()));
         items.add(SettingsHelper.asSwitchCG(linkiYouRow, getString(R.string.NM_LinkiGramYou),
                         getString(R.string.LinkiClientMaterialDescription))
                 .setChecked(app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()));
@@ -192,11 +194,6 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
         items.add(UItem.asButton(customTitleRow, getString(R.string.NM_CustomTitle), getCustomTitleValueText()));
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.NM_ClassicUi_Header)));
-        items.add(SettingsHelper.asSwitchCG(classicUiRow,
-                        getString(R.string.NM_ClassicUi),
-                        getString(R.string.NM_ClassicUi_Desc))
-                .setChecked(NimarkoConfig.classicUi));
         items.add(SettingsHelper.asSwitchCG(navigationDrawerRow,
                         getString(R.string.NM_Drawer_NavigationDrawer),
                         getString(R.string.NM_Drawer_NavigationDrawer_Desc))
@@ -444,17 +441,6 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
         } else if (item.id == disableSendHintsRow) {
             NimarkoConfig.toggleDisableSendHints();
             updateCheckState(view, NimarkoConfig.disableSendHints);
-        } else if (item.id == classicUiRow) {
-            NimarkoConfig.setClassicUi(!NimarkoConfig.classicUi);
-            updateCheckState(view, NimarkoConfig.classicUi);
-            if (listView != null && listView.adapter != null) {
-                listView.adapter.update(true);
-            }
-            if (getParentLayout() != null) {
-                getParentLayout().rebuildAllFragmentViews(false, false);
-            }
-            NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.cgTabsUpdated);
-            showRestartBulletin();
         } else if (item.id == navigationDrawerRow) {
             NimarkoConfig.toggleNavigationDrawer();
             updateCheckState(view, NimarkoConfig.navigationDrawer);
@@ -504,7 +490,7 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
         } else if (item.id == foldersRow) {
             presentFragment(new FoldersPreferencesActivity());
         } else if (item.id == bottomTabsRow) {
-            presentFragment(new BottomTabsPreferencesActivity());
+            presentFragment(new MainTabsPanelPreferencesActivity());
         } else if (item.id == appBackgroundRow) {
             presentFragment(new BackgroundPreferencesActivity());
         } else if (item.id == messagesAndProfilesRow) {
@@ -525,6 +511,32 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
             case NimarkoConfig.ICON_REPLACE_PLUMPY -> getString(R.string.NM_IconPack_PlumpyTitle);
             default -> getString(R.string.Default);
         };
+    }
+
+    private String getMainTabsPanelValue() {
+        // В подзаголовке — нынешняя расстановка вкладок: какая идёт первой и т.д.
+        final int[] order = NimarkoConfig.getTopTabsOrder();
+        final StringBuilder value = new StringBuilder();
+        for (int i = 0; i < order.length; i++) {
+            if (i > 0) {
+                value.append(" · ");
+            }
+            switch (order[i]) {
+                case 0:
+                    value.append(getString(R.string.MainTabsChats));
+                    break;
+                case 1:
+                    value.append(getString(R.string.MainTabsContacts));
+                    break;
+                case 2:
+                    value.append(NimarkoConfig.mainTabsThirdXcfg ? "X-CFG" : getString(R.string.FilterChannels));
+                    break;
+                default:
+                    value.append(getString(R.string.MainTabsCalls));
+                    break;
+            }
+        }
+        return value.toString();
     }
 
     private String getSwitchStyleValueText() {

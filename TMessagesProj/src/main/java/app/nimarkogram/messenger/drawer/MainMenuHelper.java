@@ -197,12 +197,23 @@ public final class MainMenuHelper {
         if (item == MainMenuItem.PLUGINS) {
             return resolveDrawerPluginMenuItems(ctx);
         }
+        if (item == MainMenuItem.CONTACTS && contactsOpenFromTab()) {
+            // Контакты открываются вкладкой — дублировать пункт в шторке незачем.
+            return Collections.emptyList();
+        }
         if (item == MainMenuItem.ARCHIVE && !hasArchivedChats(ctx.currentAccount())) {
             // Пустой архив в шторке не показывается.
             return Collections.emptyList();
         }
         final MenuItemInfo info = resolveMenuItem(id, ctx);
         return info == null ? Collections.emptyList() : Collections.singletonList(info);
+    }
+
+    /** Контакты уже открываются вкладкой главного экрана. */
+    private static boolean contactsOpenFromTab() {
+        return NimarkoConfig.mainTabsShowContacts
+                && (org.telegram.ui.MainTabsLayout.isTopTabs()
+                    || org.telegram.ui.MainTabsLayout.isBottomNavigationVisible());
     }
 
     private static List<MenuItemInfo> resolveDrawerPluginMenuItems(MenuContext ctx) {
@@ -284,6 +295,9 @@ public final class MainMenuHelper {
             case CHAT_CENTER:
                 return new MenuItemInfo(R.drawable.msg_stats, LocaleController.getString(R.string.LinkiSmartCenter),
                         () -> fragment.presentFragment(new app.nimarkogram.messenger.preferences.SmartChatCenterActivity(currentAccount)), null);
+            case XCFG:
+                return new MenuItemInfo(R.drawable.xcfg_logo, "X-CFG",
+                        () -> app.nimarkogram.messenger.xcfg.XcfgController.openMain(currentAccount), null);
             default:
                 return null;
         }

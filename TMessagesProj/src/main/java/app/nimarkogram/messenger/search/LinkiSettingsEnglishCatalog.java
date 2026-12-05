@@ -56,7 +56,6 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.CP_HideSendAsChannel, "Hide \\\"Send as channel\\\"");
         labels.put(R.string.CP_HideStories, "Hide Stories (locally)");
         labels.put(R.string.CP_LeftBottomButtonAction, "Left button action");
-        labels.put(R.string.CP_MainTabs_Header, "Bottom tabs organizer");
         labels.put(R.string.CP_MessageMenu, "Message menu");
         labels.put(R.string.CP_MessageMenuCompactLayout, "Compact menu layout");
         labels.put(R.string.CP_MessageMenuItems, "Message menu items");
@@ -140,6 +139,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_Ayu_SaveMedia_PubChannels, "Public channels");
         labels.put(R.string.NM_Ayu_SaveMedia_PubGroups, "Public groups");
         labels.put(R.string.NM_Ayu_SaveReadDate, "Save read date");
+        labels.put(R.string.NM_Ayu_StorageTitle, "Saved attachments");
         labels.put(R.string.NM_Ayu_Translucent, "Translucent deleted messages");
         labels.put(R.string.NM_BAN_AvatarBanner, "Banner from avatar");
         labels.put(R.string.NM_BAN_AvatarSectionHeader, "Avatar");
@@ -201,8 +201,6 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_Camera_UseHighRange, "High FPS Range");
         labels.put(R.string.NM_Cat_Privacy, "Privacy");
         labels.put(R.string.NM_Chat_Section, "Chats");
-        labels.put(R.string.NM_ClassicUi, "Classic interface");
-        labels.put(R.string.NM_ClassicUi_Header, "Interface style");
         labels.put(R.string.NM_ColorOS17, "ColorOS 17");
         labels.put(R.string.NM_Config_Export, "Export settings");
         labels.put(R.string.NM_Config_Header, "Configuration");
@@ -271,7 +269,6 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_InBubbleGradients, "Gradients for incoming bubbles");
         labels.put(R.string.NM_LastSeenCache, "Show exact last seen");
         labels.put(R.string.NM_LinkiGramYou, "LinkiGram You");
-        labels.put(R.string.NM_LiquidGlass, "Linki Glass");
         labels.put(R.string.NM_MF_Advanced, "Advanced");
         labels.put(R.string.NM_MF_ChatBlacklist, "Never filter in these chats");
         labels.put(R.string.NM_MF_ChatWhitelist, "Filter only in these chats");
@@ -362,6 +359,18 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_TA_Master, "Enable text animation");
         labels.put(R.string.NM_TA_Spoiler, "Spoiler reveal");
         labels.put(R.string.NM_TA_Title, "Text animation");
+        labels.put(R.string.NM_TP_Order, "Tab order");
+        labels.put(R.string.NM_TP_SlotPrefix, "Tab");
+        labels.put(R.string.NM_TP_OrderDesc, "Pick which tab sits in each slot. The bar itself stays under the header.");
+        labels.put(R.string.NM_TP_ShowCalls, "Calls");
+        labels.put(R.string.NM_TP_ShowChannels, "Channels");
+        labels.put(R.string.NM_TP_ShowContacts, "Contacts");
+        labels.put(R.string.NM_TP_Third, "Third tab");
+        labels.put(R.string.NM_TP_ThirdXcfg, "X-CFG instead of Channels");
+        labels.put(R.string.NM_TP_Title, "Tab bar");
+        labels.put(R.string.NM_TP_Visible, "Visible tabs");
+        labels.put(R.string.NM_UnreadMode, "Don\\'t send read receipts");
+        labels.put(R.string.NM_UnreadReset, "Reset per-chat choices");
         labels.put(R.string.NM_WSB_Enable, "Enable bypass");
         labels.put(R.string.NM_WSB_MiscHeader, "Miscellaneous");
         labels.put(R.string.NM_WSB_RouteHeader, "Route mode");

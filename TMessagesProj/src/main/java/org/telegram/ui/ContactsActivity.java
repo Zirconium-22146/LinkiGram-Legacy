@@ -111,6 +111,12 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     public void openMainTabsSearch() {
         if (searchItem != null) searchItem.performClick();
     }
+
+    private MainTabsActivityController mainTabsActivityController;
+
+    public void setMainTabsActivityController(MainTabsActivityController controller) {
+        mainTabsActivityController = controller;
+    }
     private final int ADDITIONAL_LIST_HEIGHT_DP = Build.VERSION.SDK_INT >= 31 ? 48 : 0;
     private static final int ANIMATOR_ID_SECTION_LETTERS = 0;
 
@@ -222,8 +228,9 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         getContactsController().checkInviteText();
         getContactsController().reloadContactsStatusesMaybe(false);
 
-        additionNavigationBarHeight = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
-        additionFloatingButtonOffset = hasMainTabs ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
+        // Верхние вкладки не занимают низ экрана.
+        additionNavigationBarHeight = hasMainTabs && !MainTabsLayout.isTopTabs() ? dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS) : 0;
+        additionFloatingButtonOffset = hasMainTabs && !MainTabsLayout.isTopTabs() ? dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) : 0;
 
         return true;
     }
@@ -402,7 +409,8 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
                 measureChildWithMargins(simpleActionBar, widthMeasureSpec, 0, heightMeasureSpec, 0);
-                ((MarginLayoutParams) emptyView.getLayoutParams()).topMargin = simpleActionBar.getMeasuredHeight();
+                ((MarginLayoutParams) emptyView.getLayoutParams()).topMargin = simpleActionBar.getMeasuredHeight()
+                        + dp(MainTabsLayout.topTabsHeight());
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             }
 
@@ -753,6 +761,10 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
+                    // Полоса верхних вкладок уезжает при прокрутке вниз и возвращается вверх.
+                    mainTabsActivityController.onTopTabsScrolled(dy);
+                }
                 if (floatingButton != null && !searching) {
                     boolean goingDown = dy > 0;
                     if (dy != 0 && scrollUpdated && (goingDown || scrollingManually)) {
@@ -1074,6 +1086,10 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
         if (listViewAdapter != null) {
             listViewAdapter.notifyDataSetChanged();
         }
+        // На этой вкладке историй нет: полоса вкладок стоит сразу под шапкой.
+        if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null) {
+            mainTabsActivityController.setTopTabsStoriesOffset(0);
+        }
     }
 
     @Override
@@ -1371,7 +1387,8 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
     private int statusBarInset;
 
     private void checkUi_listViewPadding() {
-        BaseFragmentSimpleGlass.setListViewParams(listView, statusBarInset, navigationBarHeight, ActionBar.getCurrentActionBarHeight(), additionNavigationBarHeight);
+        BaseFragmentSimpleGlass.setListViewParams(listView, statusBarInset, navigationBarHeight,
+                ActionBar.getCurrentActionBarHeight() + dp(MainTabsLayout.topTabsHeight()), additionNavigationBarHeight);
     }
 
     private boolean lastIsEmpty;
@@ -1429,7 +1446,7 @@ public class ContactsActivity extends BaseFragment implements FactorAnimator.Tar
 
     @Override
     public boolean drawEdgeNavigationBar() {
-        return !hasMainTabs;
+        return !hasMainTabs || MainTabsLayout.isTopTabs();
     }
 
     @Override

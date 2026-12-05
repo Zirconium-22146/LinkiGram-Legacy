@@ -1110,17 +1110,18 @@ public final class NimarkoConfig {
         getEditor().putString("folderGroupsJson", folderGroupsJson).apply();
     }
 
-    // Linkigram Legacy: нижней панели вкладок больше нет. Поле оставлено только
-    // для совместимости с кодом, который его читает.
-    public static boolean showMainTabs = false;
-    public static void toggleShowMainTabs() { showMainTabs = false; getEditor().putBoolean("showMainTabs", false).apply(); }
+    // Linkigram Legacy 1.4: нижняя панель вкладок снова есть (Чаты/Контакты/Каналы/Звонки).
+    public static boolean showMainTabs = getPreferences().getBoolean("showMainTabs", true);
+    public static void toggleShowMainTabs() {
+        setBottomNavigationMode(showMainTabs ? BOTTOM_NAVIGATION_MODE_HIDE : BOTTOM_NAVIGATION_MODE_SHOW);
+    }
 
     // --- LinkiGram: режим нижней панели + боковое меню (порт из exteraless) ---
     public static final int BOTTOM_NAVIGATION_MODE_SHOW = 0;
     public static final int BOTTOM_NAVIGATION_MODE_HIDE = 1;
     public static final int BOTTOM_NAVIGATION_MODE_FLOATING = 2;
 
-    public static boolean bottomNavigationFloating = getPreferences().getBoolean("bottomNavigationFloating", true);
+    public static boolean bottomNavigationFloating = getPreferences().getBoolean("bottomNavigationFloating", false);
 
     public static int getBottomNavigationMode() {
         if (!showMainTabs) return BOTTOM_NAVIGATION_MODE_HIDE;
@@ -1133,9 +1134,96 @@ public final class NimarkoConfig {
         getEditor().putBoolean("showMainTabs", showMainTabs).putBoolean("bottomNavigationFloating", bottomNavigationFloating).apply();
     }
 
-    public static boolean isBottomNavigationHidden() { return !showMainTabs; }
-    public static boolean isBottomNavigationVisible() { return showMainTabs; }
-    public static boolean isBottomNavigationFloating() { return showMainTabs && bottomNavigationFloating; }
+    // LinkiGram Legacy 1.4: панель вкладок живёт только сверху, под шапкой.
+    // Нижнего «островка» больше нет — эти проверки навсегда отвечают «сверху».
+    public static boolean isBottomNavigationHidden() { return true; }
+    public static boolean isBottomNavigationVisible() { return false; }
+    public static boolean isBottomNavigationFloating() { return false; }
+    public static boolean isMainTabsOnTop() { return true; }
+
+    // --- LinkiGram Legacy 1.4: панель вкладок (состав и расстановка) ---
+
+    public static boolean mainTabsShowContacts = getPreferences().getBoolean("mainTabsShowContacts", true);
+    public static boolean mainTabsShowChannels = getPreferences().getBoolean("mainTabsShowChannels", true);
+    public static boolean mainTabsShowCalls = getPreferences().getBoolean("mainTabsShowCalls", true);
+    /** Третья вкладка — X-CFG (обход) вместо «Каналов». */
+    public static boolean mainTabsThirdXcfg = getPreferences().getBoolean("mainTabsThirdXcfg", false);
+
+    public static void setMainTabsShowContacts(boolean v) {
+        mainTabsShowContacts = v;
+        getEditor().putBoolean("mainTabsShowContacts", v).apply();
+    }
+
+    public static void setMainTabsShowChannels(boolean v) {
+        mainTabsShowChannels = v;
+        getEditor().putBoolean("mainTabsShowChannels", v).apply();
+    }
+
+    public static void setMainTabsShowCalls(boolean v) {
+        mainTabsShowCalls = v;
+        getEditor().putBoolean("mainTabsShowCalls", v).apply();
+    }
+
+    public static void setMainTabsThirdXcfg(boolean v) {
+        mainTabsThirdXcfg = v;
+        getEditor().putBoolean("mainTabsThirdXcfg", v).apply();
+    }
+
+    /** Порядок по умолчанию: Чаты · Контакты · Каналы · Звонки. */
+    public static final int[] MAIN_TABS_DEFAULT_ORDER = new int[]{0, 1, 2, 3};
+    /**
+     * Расстановка вкладок верхней панели по местам: числа — позиции вкладок
+     * (0 чаты, 1 контакты, 2 каналы, 3 звонки). Ключ отдельный от нижней панели
+     * You-темы, у которой своя раскладка в {@code mainTabsOrder}.
+     */
+    private static String topTabsOrderValue = getPreferences().getString("topTabsOrder", "0,1,2,3");
+
+    public static int[] getTopTabsOrder() {
+        final int[] order = new int[]{0, 1, 2, 3};
+        try {
+            final String[] parts = topTabsOrderValue.split(",");
+            final boolean[] used = new boolean[4];
+            int index = 0;
+            for (String part : parts) {
+                final int value = Integer.parseInt(part.trim());
+                if (value >= 0 && value < 4 && !used[value]) {
+                    order[index++] = value;
+                    used[value] = true;
+                }
+            }
+            if (index != 4) {
+                return MAIN_TABS_DEFAULT_ORDER.clone();
+            }
+        } catch (Exception ignore) {
+            return MAIN_TABS_DEFAULT_ORDER.clone();
+        }
+        return order;
+    }
+
+    public static void setTopTabsOrder(int[] order) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < order.length; i++) {
+            if (i > 0) {
+                out.append(',');
+            }
+            out.append(order[i]);
+        }
+        topTabsOrderValue = out.toString();
+        getEditor().putString("topTabsOrder", topTabsOrderValue).apply();
+    }
+
+    /** Меняет местами вкладку на месте slot с вкладкой tab. */
+    public static void swapTopTabsOrder(int[] order, int slot, int tab) {
+        for (int i = 0; i < order.length; i++) {
+            if (order[i] == tab) {
+                final int tmp = order[slot];
+                order[slot] = tab;
+                order[i] = tmp;
+                break;
+            }
+        }
+        setTopTabsOrder(order);
+    }
 
     /** Боковое меню (шторка) вместо пунктов в шапке списка чатов. */
     // Linkigram Legacy: навигация идёт через шторку, поэтому она включена всегда.
@@ -2232,7 +2320,11 @@ public final class NimarkoConfig {
      */
     // Linkigram Legacy: классический интерфейс включён жёстко — нижней панели
     // вкладок нет, навигация идёт через меню «три полоски» в шапке списка чатов.
-    public static final boolean classicUi = true;
+    /*
+     * classicUi previously hid the bottom tab bar entirely.
+     * Now tabs are managed by MainTabsManager and always visible.
+     */
+    public static final boolean classicUi = false;
 
     /** Оставлено для совместимости: переключателя больше нет, значение всегда true. */
     public static void setClassicUi(boolean value) {
