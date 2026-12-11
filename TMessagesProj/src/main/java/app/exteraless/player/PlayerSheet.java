@@ -23,6 +23,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -49,6 +50,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.audioinfo.AudioInfo;
+import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BottomSheet;
@@ -101,6 +103,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private final CoverImage smallCover;
     private final TextView smallTitle;
     private final TextView smallArtist;
+    private final MorphButton lyricsPlay;
+    private final MorphButton lyricsExit;
     private final LyricsView lyricsView;
     private final TextView sourceView;
     private final WavySeekBar seekBar;
@@ -169,6 +173,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     private ArrayList<Lyrics> lyricsSources;
     private Lyrics shownLyrics;
     private String lyricsQueryKey;
+    private String legacyLyricsQueryKey;
+    private boolean partialLyrics;
     private int lyricsRequestGeneration;
 
     private int beginLyricsRequest(String key, long timeoutMs) {
@@ -183,6 +189,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         }, timeoutMs);
         return generation;
     }
+    private boolean showRemainingTime = true;
     private boolean seeking;
     private float seekProgress;
     private Boolean lightBars;
@@ -325,15 +332,15 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         layout.addView(header);
 
         cover = new CoverImage(context, 120);
-        cover.setRadius(dp(28));
+        cover.setRadius(dp(24));
         cover.setListener(fallbackSeed, this::onSeed);
         cover.setOutlineProvider(new ViewOutlineProvider() {
             @Override
             public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(28));
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(24));
             }
         });
-        cover.setElevation(dp(14));
+        cover.setElevation(dp(6));
         cover.setOnTouchListener(this::onCoverTouch);
         layout.addView(cover);
 
@@ -343,13 +350,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         LinearLayout titles = new LinearLayout(context);
         titles.setOrientation(LinearLayout.VERTICAL);
         titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 26);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titles.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         artistView = new TextView(context);
-        artistView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        artistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         artistView.setSingleLine(true);
         artistView.setEllipsize(TextUtils.TruncateAt.END);
         titles.addView(artistView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
@@ -368,22 +375,32 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         smallRow.setGravity(Gravity.CENTER_VERTICAL);
         smallCover = new CoverImage(context, 28);
         smallCover.setRadius(dp(16));
-        smallRow.addView(smallCover, LayoutHelper.createLinear(56, 56));
+        smallRow.addView(smallCover, LayoutHelper.createLinear(44, 44));
         LinearLayout smallTitles = new LinearLayout(context);
         smallTitles.setOrientation(LinearLayout.VERTICAL);
         smallTitle = new TextView(context);
-        smallTitle.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        smallTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         smallTitle.setTypeface(AndroidUtilities.bold());
         smallTitle.setSingleLine(true);
         smallTitle.setEllipsize(TextUtils.TruncateAt.END);
         smallTitles.addView(smallTitle, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         smallArtist = new TextView(context);
-        smallArtist.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        smallArtist.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         smallArtist.setSingleLine(true);
         smallArtist.setEllipsize(TextUtils.TruncateAt.END);
         smallTitles.addView(smallArtist, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 0));
         smallRow.addView(smallTitles, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL, 14, 0, 0, 0));
-        lyricsPanel.addView(smallRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 0));
+        lyricsPlay = new MorphButton(context, PlayerIcon.fill(PlayerIcon.PLAY, 22));
+        lyricsPlay.setAltIcon(PlayerIcon.fill(PlayerIcon.PAUSE, 22));
+        lyricsPlay.setRadius(dp(22), false);
+        lyricsPlay.setOnClickListener(v -> togglePlay());
+        smallRow.addView(lyricsPlay, LayoutHelper.createLinear(48, 48));
+        lyricsExit = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.CLOSE, 20));
+        lyricsExit.setRadius(dp(22), false);
+        lyricsExit.setContentDescription(getString(R.string.OEPlayerExitLyrics));
+        lyricsExit.setOnClickListener(v -> setLyricsMode(false, true));
+        smallRow.addView(lyricsExit, LayoutHelper.createLinear(48, 48));
+        lyricsPanel.addView(smallRow, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
         lyricsView = new LyricsView(context);
         lyricsView.setDelegate(new LyricsView.Delegate() {
             @Override
@@ -402,12 +419,15 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
                 }
             }
         });
-        lyricsPanel.addView(lyricsView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f, 0, 16, 0, 0));
+        lyricsPanel.addView(lyricsView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 0, 1f, 0, 4, 0, 0));
         sourceView = new TextView(context);
-        sourceView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-        sourceView.setSingleLine(true);
+        sourceView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        sourceView.setMaxLines(2);
+        sourceView.setEllipsize(TextUtils.TruncateAt.END);
+        sourceView.setGravity(Gravity.CENTER_VERTICAL);
+        sourceView.setMinHeight(dp(36));
         sourceView.setOnClickListener(v -> showSourcePicker());
-        lyricsPanel.addView(sourceView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 16, 0, 8, 0, 0));
+        lyricsPanel.addView(sourceView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         layout.addView(lyricsPanel);
 
         seekBar = new WavySeekBar(context);
@@ -447,13 +467,18 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         timeRow = new LinearLayout(context);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         timeNow = new TextView(context);
-        timeNow.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        timeNow.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         timeNow.setFontFeatureSettings("tnum");
         timeRow.addView(timeNow, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
         timeLeft = new TextView(context);
-        timeLeft.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        timeLeft.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         timeLeft.setFontFeatureSettings("tnum");
         timeLeft.setGravity(Gravity.RIGHT);
+        updateDurationAction();
+        timeLeft.setOnClickListener(v -> {
+            showRemainingTime = !showRemainingTime;
+            updateTimes();
+        });
         timeRow.addView(timeLeft, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f));
         layout.addView(timeRow);
 
@@ -480,6 +505,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         speedButton = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.SPEED, 20));
         speedButton.setRadius(dp(26), dp(8), false);
         speedButton.setOnClickListener(v -> cycleSpeed());
+        speedButton.setOnLongClickListener(v -> {
+            showSpeedOptions(v);
+            return true;
+        });
         group.addView(speedButton, LayoutHelper.createLinear(0, 52, 1f));
         lyricsButton = new MorphButton(context, PlayerIcon.stroke(PlayerIcon.LYRICS, 20));
         lyricsButton.setText(getString(R.string.OEPlayerLyrics));
@@ -499,7 +528,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         layout.addView(group);
 
         bubble = new TextView(context);
-        bubble.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        bubble.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         bubble.setTypeface(AndroidUtilities.bold());
         bubble.setFontFeatureSettings("tnum");
         bubble.setPadding(dp(12), dp(6), dp(12), dp(6));
@@ -1030,6 +1059,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         String key = PlayerArt.key(mo);
         boolean changed = !TextUtils.equals(key, currentKey);
         if (changed) {
+            seekBar.resetBufferedProgress();
             OnlineLyrics.cancel(lyricsQueryKey);
             ++lyricsRequestGeneration;
         }
@@ -1039,15 +1069,13 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         artistView.setText(mo.getMusicAuthor());
         smallTitle.setText(mo.getMusicTitle());
         smallArtist.setText(mo.getMusicAuthor());
+        if (changed) {
+            Integer seed = PlayerArt.cachedSeed(mo);
+            animateColors(PlayerColors.fromSeed(seed == null ? fallbackSeed : seed, dark), animated);
+        }
         cover.setMessage(mo);
         smallCover.setMessage(mo);
         if (changed) {
-            Integer seed = PlayerArt.cachedSeed(mo);
-            if (seed != null) {
-                animateColors(PlayerColors.fromSeed(seed, dark), animated);
-            } else if (PlayerArt.fileCover(mo) == null && PlayerArt.fullLocation(mo) == null && PlayerArt.thumbLocation(mo) == null) {
-                animateColors(PlayerColors.fromSeed(fallbackSeed, dark), animated);
-            }
             lyricsKey = null;
             if (lyricsMode || NimarkoConfig.lrclibAllowed()) {
                 loadLyrics();
@@ -1148,6 +1176,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         DecimalFormat format = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(currentLocale()));
         String label = format.format(speed) + "×";
         speedButton.setText(label);
+        if (lyricsMode) lyricsView.setPosition(positionMs());
         speedButton.setContentDescription(getString(R.string.OEPlayerSpeed) + " " + label);
     }
 
@@ -1170,6 +1199,22 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         updateSpeed();
     }
 
+    private void showSpeedOptions(View anchor) {
+        MediaController media = MediaController.getInstance();
+        float currentSpeed = media.getPlaybackSpeed(true);
+        DecimalFormat format = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(currentLocale()));
+        ItemOptions options = ItemOptions.makeOptions(container, colors.provider(resourcesProvider), anchor, true);
+        float[] orderedSpeeds = SPEEDS.clone();
+        java.util.Arrays.sort(orderedSpeeds);
+        for (float speed : orderedSpeeds) {
+            options.addChecked(Math.abs(speed - currentSpeed) < 0.01f, format.format(speed) + "×", () -> {
+                media.setPlaybackSpeed(true, speed);
+                updateSpeed();
+            });
+        }
+        options.show();
+    }
+
     private void togglePlay() {
         MediaController mc = MediaController.getInstance();
         if (mc.isDownloadingCurrentMessage()) {
@@ -1187,6 +1232,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         boolean playing = !MediaController.getInstance().isMessagePaused();
         controls.setPlaying(playing, animated);
         controls.play.setContentDescription(getString(playing ? R.string.AccActionPause : R.string.AccActionPlay));
+        lyricsPlay.setAlt(playing, animated);
+        lyricsPlay.setContentDescription(controls.play.getContentDescription());
+        if (lyricsMode) lyricsView.setPosition(positionMs());
         seekBar.setPlaying(playing);
         float scale = playing ? 1f : 0.92f;
         if (cover.getScaleX() != scale) {
@@ -1215,6 +1263,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (!seeking) {
             seekBar.setProgress(mo.audioProgress);
         }
+        seekBar.setBufferedProgress(mo.bufferedProgress);
         updateTimes();
         if (lyricsMode) {
             lyricsView.setPosition((long) (mo.audioProgress * mo.getDuration() * 1000));
@@ -1229,7 +1278,8 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         int duration = (int) Math.round(mo.getDuration());
         int now = seeking ? (int) (duration * seekProgress) : Math.min(duration, mo.audioProgressSec);
         String a = formatTime(now);
-        String b = "−" + formatTime(Math.max(0, duration - now));
+        String b = duration <= 0 ? "–:––"
+                : showRemainingTime ? "−" + formatTime(Math.max(0, duration - now)) : formatTime(duration);
         if (!TextUtils.equals(timeNow.getText(), a)) {
             timeNow.setText(a);
             bubble.setText(a);
@@ -1237,6 +1287,18 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (!TextUtils.equals(timeLeft.getText(), b)) {
             timeLeft.setText(b);
         }
+    }
+
+    private void updateDurationAction() {
+        timeLeft.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            public void onInitializeAccessibilityNodeInfo(View host, AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.addAction(new AccessibilityNodeInfo.AccessibilityAction(
+                        AccessibilityNodeInfo.ACTION_CLICK,
+                        getString(showRemainingTime ? R.string.OEPlayerShowDuration : R.string.OEPlayerShowRemaining)));
+            }
+        });
     }
 
     private static String formatTime(int seconds) {
@@ -1265,10 +1327,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         lyricsMode = value;
-        seekBar.setFrozen(value);
-        seekBar.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
-        timeRow.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
+        seekBar.setFrozen(false);
+        seekBar.setMaxAmplitude(dp(value ? 2 : 4));
         controls.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
+        group.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
         bubble.setVisibility(View.GONE);
         layout.requestLayout();
         lyricsButton.setActive(value, animated);
@@ -1284,7 +1346,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             lyricsAnimator.cancel();
         }
         float target = value ? 1f : 0f;
-        if (!animated) {
+        if (!animated || (Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled())) {
             setLyricsFraction(target);
             return;
         }
@@ -1347,6 +1409,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         lyricsKey = key;
         lyricsSources = null;
         shownLyrics = null;
+        partialLyrics = false;
         if (PlayerArt.isPlaying(mo)) {
             AudioInfo info = MediaController.getInstance().getAudioInfo();
             Lyrics embedded = info != null ? Lyrics.parse(info.getLyrics(), Lyrics.SOURCE_FILE) : null;
@@ -1363,12 +1426,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         lyricsQueryKey = q.key();
-        ArrayList<Lyrics> cached = OnlineLyrics.cached(q);
-        if (cached != null) {
-            lyricsSources = cached;
-            showLyrics(pickDefaultSource(cached));
-            return;
-        }
+        legacyLyricsQueryKey = q.legacyKey();
         lyricsView.showState(LyricsView.STATE_LOADING);
         sourceView.setText(null);
         final int generation = beginLyricsRequest(key, 5000);
@@ -1378,6 +1436,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             }
             if (sources != null) {
                 lyricsSources = sources;
+                partialLyrics = status == OnlineLyrics.PARTIAL;
                 showLyrics(pickDefaultSource(sources));
             } else if (NimarkoConfig.lrclibAllowed()) {
                 fetchLyrics();
@@ -1401,11 +1460,16 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             return;
         }
         lyricsQueryKey = q.key();
+        legacyLyricsQueryKey = q.legacyKey();
         if (!refresh && OnlineLyrics.knownMissing(q)) {
             lyricsView.showState(LyricsView.STATE_NOT_FOUND);
             return;
         }
-        final Lyrics previous = refresh ? shownLyrics : null;
+        if (!NimarkoConfig.lrclibAllowed()) {
+            if (shownLyrics == null) lyricsView.showState(LyricsView.STATE_OFFER);
+            return;
+        }
+        final Lyrics previous = shownLyrics;
         final int generation = beginLyricsRequest(key, OnlineLyrics.REQUEST_TIMEOUT_MS + 5000);
         if (previous == null) {
             lyricsView.showState(LyricsView.STATE_LOADING);
@@ -1417,14 +1481,15 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             }
             if (sources != null && !sources.isEmpty()) {
                 lyricsSources = sources;
+                partialLyrics = status == OnlineLyrics.PARTIAL;
                 showLyrics(pickDefaultSource(sources));
-                if (status == OnlineLyrics.PARTIAL) sourceView.append(" · " + getString(R.string.LX_LyricsPartialSources));
             } else if (previous != null) {
-                showLyrics(previous);
+                if (shownLyrics == null) showLyrics(previous);
                 BulletinFactory.of(root, colors.provider(resourcesProvider))
                         .createSimpleBulletin(R.raw.info, getString(R.string.LX_LyricsRefreshFailed)).show();
             } else {
-                lyricsView.showState(status == OnlineLyrics.ERROR ? LyricsView.STATE_ERROR : LyricsView.STATE_NOT_FOUND);
+                lyricsView.showState(status == OnlineLyrics.DISABLED ? LyricsView.STATE_OFFER :
+                        status == OnlineLyrics.ERROR ? LyricsView.STATE_ERROR : LyricsView.STATE_NOT_FOUND);
             }
         };
         if (refresh) OnlineLyrics.refresh(q, callback);
@@ -1432,21 +1497,35 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     private void showLyrics(Lyrics lyrics) {
+        boolean changed = shownLyrics != lyrics;
         shownLyrics = lyrics;
         if (lyrics.instrumental) {
-            lyricsView.showState(LyricsView.STATE_INSTRUMENTAL);
-            sourceView.setText(lyrics.provider);
-            applySourceViewPicker(false);
-            return;
+            if (changed) lyricsView.showState(LyricsView.STATE_INSTRUMENTAL);
+        } else if (changed) {
+            lyricsView.setLyrics(lyrics, positionMs());
         }
-        lyricsView.setLyrics(lyrics, positionMs());
         if (lyrics.source == Lyrics.SOURCE_ONLINE) {
-            sourceView.setText(LocaleController.formatString(lyrics.synced ? R.string.OEPlayerSourceSynced : R.string.OEPlayerSourcePlain, lyrics.provider));
+            sourceView.setText(sourceLabel(lyrics));
+            if (partialLyrics) sourceView.append(" · " + getString(R.string.LX_LyricsPartialSources));
             applySourceViewPicker(lyricsSources != null && !lyricsSources.isEmpty());
         } else {
             sourceView.setText(getString(lyrics.synced ? R.string.OEPlayerSourceSyncedFile : R.string.OEPlayerSourcePlainFile));
             applySourceViewPicker(false);
         }
+    }
+
+    private CharSequence sourceLabel(Lyrics lyrics) {
+        String name = lyrics.provider;
+        if (!TextUtils.isEmpty(lyrics.upstreamProvider) && name != null
+                && !name.toLowerCase(Locale.ROOT).contains(lyrics.upstreamProvider.toLowerCase(Locale.ROOT))) {
+            name += " · " + lyrics.upstreamProvider;
+        }
+        if (lyrics.instrumental || name == null) return name == null ? "" : name;
+        int format = "syllable".equals(lyrics.timing) ? R.string.OEPlayerSourceSyllables :
+                "character".equals(lyrics.timing) ? R.string.OEPlayerSourceCharacters :
+                lyrics.hasWords() ? R.string.OEPlayerSourceWords :
+                lyrics.synced ? R.string.OEPlayerSourceSynced : R.string.OEPlayerSourcePlain;
+        return LocaleController.formatString(format, name);
     }
 
     private void applySourceViewPicker(boolean pickable) {
@@ -1472,26 +1551,32 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (sources == null || sources.isEmpty()) {
             return;
         }
-        CharSequence[] names = new CharSequence[sources.size() + 1];
+        if (shownLyrics != null && !sources.contains(shownLyrics)) {
+            sources = new ArrayList<>(sources);
+            sources.add(0, shownLyrics);
+        }
+        final ArrayList<Lyrics> choices = sources;
+        String attribution = shownLyrics == null ? null : shownLyrics.sourceUrl;
+        boolean hasLink = attribution != null && attribution.startsWith("https://");
+        int refreshIndex = choices.size();
+        CharSequence[] names = new CharSequence[choices.size() + (hasLink ? 2 : 1)];
         for (int i = 0; i < sources.size(); i++) {
             Lyrics l = sources.get(i);
-            CharSequence label;
-            if (l.instrumental || l.provider == null) {
-                label = l.provider == null ? "" : l.provider;
-            } else {
-                label = LocaleController.formatString(l.synced ? R.string.OEPlayerSourceSynced : R.string.OEPlayerSourcePlain, l.provider);
-            }
+            CharSequence label = sourceLabel(l);
             names[i] = l == shownLyrics ? "✓  " + label : label;
         }
-        names[sources.size()] = getString(R.string.LX_LyricsRefreshSources);
+        names[refreshIndex] = getString(R.string.LX_LyricsRefreshSources);
+        if (hasLink) names[refreshIndex + 1] = getString(R.string.OEPlayerLyricsAttribution);
         AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), resourcesProvider);
         builder.setTitle(getString(R.string.OEPlayerSourcesTitle));
         builder.setItems(names, (dialog, which) -> {
-            if (which == sources.size()) {
+            if (which == refreshIndex) {
                 fetchLyrics(true);
-            } else if (which >= 0 && which < sources.size()) {
-                Lyrics chosen = sources.get(which);
-                rememberSourceChoice(chosen.provider);
+            } else if (hasLink && which == refreshIndex + 1) {
+                Browser.openUrl(getContext(), attribution);
+            } else if (which >= 0 && which < choices.size()) {
+                Lyrics chosen = choices.get(which);
+                rememberSourceChoice(chosen.sourceId);
                 showLyrics(chosen);
             }
         });
@@ -1503,18 +1588,26 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
     }
 
     private Lyrics pickDefaultSource(ArrayList<Lyrics> sources) {
-        if (lyricsQueryKey != null) {
-            String chosen = getSourcePreference().getString(lyricsQueryKey, null);
-            if (chosen != null) {
-                for (int i = 0; i < sources.size(); i++) {
-                    Lyrics l = sources.get(i);
-                    if (l != null && chosen.equals(l.provider)) {
-                        return l;
-                    }
-                }
+        String chosen = lyricsQueryKey == null ? null : getSourcePreference().getString(lyricsQueryKey, null);
+        if (chosen == null && legacyLyricsQueryKey != null) {
+            chosen = getSourcePreference().getString(legacyLyricsQueryKey, null);
+        }
+        if (chosen != null) {
+            if (shownLyrics != null && matchesChoice(chosen, shownLyrics)) return shownLyrics;
+            for (Lyrics lyrics : sources) {
+                if (matchesChoice(chosen, lyrics)) return lyrics;
             }
         }
+        // Keep the displayed lines steady while the source picker gains alternatives.
+        if (shownLyrics != null && !shownLyrics.instrumental) return shownLyrics;
         return sources.get(0);
+    }
+
+    private static boolean matchesChoice(String choice, Lyrics lyrics) {
+        return choice.equals(lyrics.sourceId) || choice.equals(lyrics.provider) ||
+                ("Binimum".equals(choice) && "lrc.red".equals(lyrics.sourceId)) ||
+                ("LRCLIB".equals(choice) && "lrclib".equals(lyrics.sourceId)) ||
+                (choice.startsWith("lrcmux · ") && choice.substring("lrcmux · ".length()).replace(" ", "").equalsIgnoreCase(lyrics.sourceId));
     }
 
     private void rememberSourceChoice(String provider) {
@@ -1718,6 +1811,9 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             if (enabled) {
                 lyricsKey = null;
                 loadLyrics();
+            } else {
+                ++lyricsRequestGeneration;
+                if (shownLyrics == null) lyricsView.showState(LyricsView.STATE_OFFER);
             }
         });
         o.add(R.drawable.msg_filled_data_music, getString(R.string.OEPlayerClassic), () -> {
@@ -1851,8 +1947,10 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         moreButton.setBackground(Theme.createSelectorDrawable(c.ripple(), Theme.RIPPLE_MASK_CIRCLE_20DP));
         headerLabel.setTextColor(c.onSurfaceVariant);
         headerTitle.setTextColor(c.onSurface);
-        cover.setColors(c.primaryContainer, c.onPrimaryContainer);
-        smallCover.setColors(c.primaryContainer, c.onPrimaryContainer);
+        cover.setColors(c.surfaceHigh, c.onSurfaceVariant);
+        smallCover.setColors(c.surfaceHigh, c.onSurfaceVariant);
+        lyricsPlay.setColors(c.primaryContainer, c.onPrimaryContainer, c.primary, c.onPrimary);
+        lyricsExit.setColors(0, c.onSurfaceVariant, c.surfaceHigh, c.onSurface);
         if (Build.VERSION.SDK_INT >= 28) {
             cover.setOutlineSpotShadowColor(c.shadow());
             cover.setOutlineAmbientShadowColor(c.shadow());
@@ -1868,7 +1966,7 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
         if (sourceChevron != null) {
             sourceChevron.setTint(c.onSurfaceVariant);
         }
-        seekBar.setColors(c.primary, c.secondaryContainer);
+        seekBar.setColors(c.primary, c.outlineVariant);
         timeNow.setTextColor(c.onSurfaceVariant);
         timeLeft.setTextColor(c.onSurfaceVariant);
         bubbleBg.setColor(c.onSurface);
@@ -1913,11 +2011,21 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
 
         private int coverSize;
         private int stageHeight;
+        private int mainSide;
+        private int mainWidth;
+        private int coverPane;
+        private int artworkGap;
+        private int groupTop;
 
         PlayerLayout(Context context) {
             super(context);
             setClipChildren(false);
             setClipToPadding(false);
+        }
+
+        private void measureWidth(View child, int width, int height, int mode) {
+            child.measure(MeasureSpec.makeMeasureSpec(Math.max(0, width), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(Math.max(0, height), mode));
         }
 
         @Override
@@ -1926,61 +2034,66 @@ public class PlayerSheet extends BottomSheet implements NotificationCenter.Notif
             int height = MeasureSpec.getSize(heightMeasureSpec);
             int top = getStatusBarHeight();
             int bottom = getBottomInset();
-            int side = dp(24);
-            int contentW = Math.max(0, width - side * 2);
-            int exactW = MeasureSpec.makeMeasureSpec(contentW, MeasureSpec.EXACTLY);
-            header.measure(MeasureSpec.makeMeasureSpec(contentW + dp(24), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(56), MeasureSpec.EXACTLY));
-            seekBar.measure(exactW, MeasureSpec.makeMeasureSpec(dp(40), MeasureSpec.EXACTLY));
-            timeRow.measure(exactW, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            controls.measure(exactW, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            group.measure(exactW, MeasureSpec.makeMeasureSpec(dp(52), MeasureSpec.EXACTLY));
-            titleRow.measure(exactW, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            int side = dp(width < dp(360) ? 16 : 24);
+            boolean landscape = !lyricsMode && width >= dp(580) && width > height;
+            coverPane = landscape ? width * 42 / 100 : 0;
+            int laneWidth = width - coverPane;
+            mainWidth = Math.max(0, Math.min(laneWidth - side * 2, dp(640)));
+            mainSide = coverPane + (laneWidth - mainWidth) / 2;
+            measureWidth(header, width - side, dp(52), MeasureSpec.EXACTLY);
+            measureWidth(seekBar, mainWidth, dp(lyricsMode ? 36 : 40), MeasureSpec.EXACTLY);
+            measureWidth(timeRow, mainWidth, 0, MeasureSpec.UNSPECIFIED);
+            measureWidth(controls, mainWidth, 0, MeasureSpec.UNSPECIFIED);
+            measureWidth(group, mainWidth, dp(52), MeasureSpec.EXACTLY);
+            measureWidth(titleRow, mainWidth, 0, MeasureSpec.UNSPECIFIED);
             bubble.measure(MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            int fixed = dp(56) + dp(6) + dp(40) + timeRow.getMeasuredHeight() + dp(12) + controls.getMeasuredHeight() + dp(52) + dp(28) + dp(16);
-            int available = height - top - bottom - fixed;
-            int titleH = titleRow.getMeasuredHeight();
-            coverSize = Math.max(dp(96), Math.min(contentW, available - dp(16) - dp(26) - titleH));
-            stageHeight = dp(16) + coverSize + dp(26) + titleH;
+
+            int bodyTop = top + header.getMeasuredHeight();
+            int end = height - bottom - dp(12);
+            groupTop = end - group.getMeasuredHeight();
+            int timelineHeight = seekBar.getMeasuredHeight() + timeRow.getMeasuredHeight();
             if (lyricsMode) {
-                stageHeight = Math.max(dp(96), height - top - bottom - dp(56 + 52 + 28 + 8));
+                artworkGap = 0;
+                coverSize = Math.min(mainWidth, dp(240));
+                stageHeight = Math.max(0, end - bodyTop - timelineHeight - dp(4));
+            } else {
+                int available = Math.max(0, groupTop - bodyTop - timelineHeight - controls.getMeasuredHeight()
+                        - titleRow.getMeasuredHeight() - dp(12));
+                artworkGap = Math.min(dp(16), available / 4);
+                coverSize = landscape ? Math.max(0, Math.min(coverPane - side * 2, end - bodyTop - dp(12))) :
+                        Math.max(0, Math.min(Math.min(mainWidth, dp(420)), available - artworkGap * 2));
+                stageHeight = titleRow.getMeasuredHeight() + (landscape ? artworkGap : coverSize + artworkGap * 2);
             }
-            int coverSpec = MeasureSpec.makeMeasureSpec(coverSize, MeasureSpec.EXACTLY);
-            cover.measure(coverSpec, coverSpec);
-            lyricsPanel.measure(exactW, MeasureSpec.makeMeasureSpec(stageHeight, MeasureSpec.EXACTLY));
+            measureWidth(cover, coverSize, coverSize, MeasureSpec.EXACTLY);
+            measureWidth(lyricsPanel, mainWidth, stageHeight, MeasureSpec.EXACTLY);
             setMeasuredDimension(width, height);
+        }
+
+        private void place(View view, int x, int y) {
+            view.layout(x, y, x + view.getMeasuredWidth(), y + view.getMeasuredHeight());
         }
 
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int width = r - l;
-            int height = b - t;
-            int top = getStatusBarHeight();
-            int bottom = getBottomInset();
-            int side = dp(24);
-            int contentW = Math.max(0, width - side * 2);
-            int y = top;
-            header.layout(side - dp(12), y, side - dp(12) + header.getMeasuredWidth(), y + dp(56));
-            y += dp(56);
-            int stageTop = y;
-            int coverLeft = (width - coverSize) / 2;
-            cover.layout(coverLeft, y + dp(16), coverLeft + coverSize, y + dp(16) + coverSize);
-            int titleTop = y + dp(16) + coverSize + dp(26);
-            titleRow.layout(side, titleTop, side + contentW, titleTop + titleRow.getMeasuredHeight());
-            lyricsPanel.layout(side, stageTop, side + contentW, stageTop + stageHeight);
-            y = stageTop + stageHeight + dp(6);
-            seekBar.layout(side, y, side + contentW, y + dp(40));
-            int bubbleTop = y - dp(36);
-            bubble.layout(side, bubbleTop, side + bubble.getMeasuredWidth(), bubbleTop + bubble.getMeasuredHeight());
-            y += dp(40);
-            timeRow.layout(side, y, side + contentW, y + timeRow.getMeasuredHeight());
-            y += timeRow.getMeasuredHeight() + dp(12);
-            controls.layout(side, y, side + contentW, y + controls.getMeasuredHeight());
-            int groupTop = height - bottom - dp(28) - dp(52);
-            group.layout(side, groupTop, side + contentW, groupTop + dp(52));
-            if (seeking) {
-                layoutBubble();
-            }
+            int y = getStatusBarHeight();
+            place(header, (width - header.getMeasuredWidth()) / 2, y);
+            y += header.getMeasuredHeight();
+            int coverX = ((coverPane == 0 ? width : coverPane) - coverSize) / 2;
+            int coverY = coverPane == 0 ? y + artworkGap :
+                    y + Math.max(0, (b - t - getBottomInset() - y - coverSize) / 2);
+            place(cover, coverX, coverY);
+            place(titleRow, mainSide, y + stageHeight - titleRow.getMeasuredHeight());
+            place(lyricsPanel, mainSide, y);
+            y += stageHeight + dp(4);
+            place(seekBar, mainSide, y);
+            place(bubble, mainSide, Math.max(getStatusBarHeight(), y - bubble.getMeasuredHeight() - dp(2)));
+            y += seekBar.getMeasuredHeight();
+            place(timeRow, mainSide, y);
+            y += timeRow.getMeasuredHeight() + dp(8);
+            place(controls, mainSide, y);
+            place(group, mainSide, groupTop);
+            if (seeking) layoutBubble();
         }
     }
 }
-

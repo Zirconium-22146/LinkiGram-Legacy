@@ -122,6 +122,11 @@ public final class GlassSourceRenderNode implements GlassSource, BlurredBackgrou
         return canvas != null && canvas == recordingCanvas;
     }
 
+    public boolean hasRecordedScene() {
+        return !inRecording && renderNode.hasDisplayList()
+                && renderNode.getWidth() > 0 && renderNode.getHeight() > 0;
+    }
+
     public boolean inRecording() {
         return inRecording;
     }

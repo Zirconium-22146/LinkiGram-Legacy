@@ -6,7 +6,6 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -16,6 +15,9 @@ import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 import androidx.annotation.NonNull;
+import androidx.dynamicanimation.animation.FloatValueHolder;
+import androidx.dynamicanimation.animation.SpringAnimation;
+import androidx.dynamicanimation.animation.SpringForce;
 
 public class WavySeekBar extends View {
 
@@ -29,10 +31,11 @@ public class WavySeekBar extends View {
 
     private static final float TAU = (float) (Math.PI * 2);
 
-    private final Paint wavePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private int activeColor;
+    private int inactiveColor;
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path path = new Path();
+    private final app.nimarkogram.messenger.appearance.Md3ProgressTrack md3Track =
+            new app.nimarkogram.messenger.appearance.Md3ProgressTrack();
     private final RectF rect = new RectF();
     private Delegate delegate;
     private float progress;
@@ -43,17 +46,20 @@ public class WavySeekBar extends View {
     private float phase;
     private long lastFrame;
     private boolean frozen;
+    private float buffered;
+    private float bufferedTarget;
+    private final SpringAnimation bufferSpring = new SpringAnimation(new FloatValueHolder())
+            .setSpring(new SpringForce(0f).setDampingRatio(SpringForce.DAMPING_RATIO_NO_BOUNCY).setStiffness(350f));
     private float maxAmplitude = dp(4);
 
     public WavySeekBar(Context context) {
         super(context);
-        wavePaint.setStyle(Paint.Style.STROKE);
-        wavePaint.setStrokeWidth(dp(4));
-        wavePaint.setStrokeCap(Paint.Cap.ROUND);
-        wavePaint.setStrokeJoin(Paint.Join.ROUND);
-        trackPaint.setStyle(Paint.Style.STROKE);
-        trackPaint.setStrokeWidth(dp(4));
-        trackPaint.setStrokeCap(Paint.Cap.ROUND);
+        bufferSpring.setMinimumVisibleChange(0.001f);
+        bufferSpring.addUpdateListener((animation, value, velocity) -> {
+            buffered = value;
+            invalidate();
+        });
+        setFocusable(true);
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
@@ -62,9 +68,9 @@ public class WavySeekBar extends View {
     }
 
     public void setColors(int active, int inactive) {
-        wavePaint.setColor(active);
+        activeColor = active;
+        inactiveColor = inactive;
         fillPaint.setColor(active);
-        trackPaint.setColor(inactive);
         invalidate();
     }
 
@@ -85,6 +91,38 @@ public class WavySeekBar extends View {
             progress = value;
             invalidate();
         }
+    }
+
+    public void setBufferedProgress(float value) {
+        float next = Float.isFinite(value) ? Math.max(0f, Math.min(1f, value)) : 0f;
+        if (bufferedTarget == next) {
+            return;
+        }
+        bufferedTarget = next;
+        if (next < buffered || !isAttachedToWindow()
+                || (android.os.Build.VERSION.SDK_INT >= 26 && !android.animation.ValueAnimator.areAnimatorsEnabled())) {
+            bufferSpring.cancel();
+            buffered = next;
+            invalidate();
+        } else {
+            if (!bufferSpring.isRunning()) {
+                bufferSpring.setStartValue(buffered);
+            }
+            bufferSpring.animateToFinalPosition(next);
+        }
+    }
+
+    public void resetBufferedProgress() {
+        bufferSpring.cancel();
+        buffered = bufferedTarget = 0f;
+        invalidate();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        bufferSpring.cancel();
+        buffered = bufferedTarget;
     }
 
     public float getProgress() {
@@ -172,7 +210,8 @@ public class WavySeekBar extends View {
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
-        if (app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled() || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled()) {
+        final boolean you = app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled();
+        if (!you && app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()) {
             float cy = getHeight() / 2f;
             float start = left(), end = right();
             float value = Math.max(0, Math.min(1, dragging ? dragProgress : progress));
@@ -190,60 +229,33 @@ public class WavySeekBar extends View {
             lastFrame = 0;
             return;
         }
-        long now = SystemClock.elapsedRealtime();
-        float dt = frozen ? 0f : lastFrame == 0 ? 0.016f : Math.min(0.05f, (now - lastFrame) / 1000f);
-        lastFrame = frozen ? 0 : now;
-        float targetAmp = playing ? maxAmplitude : 0f;
-        amplitude += (targetAmp - amplitude) * (1f - (float) Math.pow(0.85, dt / 0.04f));
-        if (Math.abs(amplitude - targetAmp) < dpf2(0.05f)) {
-            amplitude = targetAmp;
+        final boolean motion = android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled();
+        final long now = SystemClock.elapsedRealtime();
+        final float dt = frozen ? 0f : lastFrame == 0L ? 0.016f : Math.min(0.05f, (now - lastFrame) / 1000f);
+        lastFrame = frozen ? 0L : now;
+        final float target = motion && (playing || dragging) ? Math.min(maxAmplitude, dpf2(3)) : 0f;
+        amplitude = motion ? amplitude + (target - amplitude) * (1f - (float) Math.exp(-dt * 9f)) : 0f;
+        if (Math.abs(amplitude - target) < dpf2(0.05f)) {
+            amplitude = target;
         }
         if (amplitude > 0f) {
-            phase = (phase + 6f * dt) % TAU;
+            phase = (phase + 4.5f * dt) % TAU;
         }
 
-        float cy = getHeight() / 2f;
-        float left = left();
-        float right = right();
-        float p = dragging ? dragProgress : progress;
-        float thumbW = dragging ? dp(3) : dp(5);
-        float x = left + p * (right - left);
-        float gap = dp(6);
-        float waveEnd = x - gap - thumbW / 2f;
-        float lambda = dp(34);
-        float step = dp(2);
-        if (waveEnd > left) {
-            path.rewind();
-            boolean first = true;
-            for (float px = left; ; px += step) {
-                boolean last = px >= waveEnd;
-                float cx = last ? waveEnd : px;
-                float y = cy + amplitude * (float) Math.sin(TAU * cx / lambda - phase);
-                if (first) {
-                    path.moveTo(cx, y);
-                    first = false;
-                } else {
-                    path.lineTo(cx, y);
-                }
-                if (last) {
-                    break;
-                }
-            }
-            canvas.drawPath(path, wavePaint);
-        }
-        float stopX = right - dp(1);
-        float restX = Math.min(stopX, x + thumbW / 2f + gap);
-        if (restX < stopX) {
-            canvas.drawLine(restX, cy, stopX, cy, trackPaint);
-        }
-        canvas.drawCircle(stopX, cy, dp(2), fillPaint);
-        rect.set(x - thumbW / 2f, cy - dp(14), x + thumbW / 2f, cy + dp(14));
-        canvas.drawRoundRect(rect, dpf2(1.5f), dpf2(1.5f), fillPaint);
-
-        if (!frozen && (amplitude > 0f || targetAmp != amplitude)) {
+        final float start = left(), end = right();
+        final float position = start + Math.max(0f, Math.min(1f, getProgress())) * (end - start);
+        final int primary = you
+                ? app.nimarkogram.messenger.appearance.ClientTheme.color(app.nimarkogram.messenger.appearance.ClientTheme.PRIMARY)
+                : activeColor;
+        final int track = you
+                ? app.nimarkogram.messenger.appearance.ClientTheme.color(app.nimarkogram.messenger.appearance.ClientTheme.TRACK)
+                : inactiveColor;
+        final int buffer = androidx.core.graphics.ColorUtils.blendARGB(track, primary, 0.48f);
+        md3Track.drawLine(canvas, start, end, getHeight() / 2f, position, buffered, amplitude, phase, primary, track, buffer);
+        if (!frozen && (amplitude > 0f || target != amplitude)) {
             postInvalidateOnAnimation();
         } else {
-            lastFrame = 0;
+            lastFrame = 0L;
         }
     }
 
@@ -254,19 +266,24 @@ public class WavySeekBar extends View {
         info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT, 0, 100, getProgress() * 100f));
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
     }
 
     @Override
     public boolean performAccessibilityAction(int action, Bundle arguments) {
-        if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
-            float value = Math.max(0f, Math.min(1f, progress + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 0.05f : -0.05f)));
-            progress = value;
-            if (delegate != null) {
-                delegate.onSeekEnd(value, true);
-            }
-            invalidate();
-            return true;
+        float target;
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.getId() &&
+                arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
+            target = arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE) / 100f;
+        } else if (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD || action == AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) {
+            target = progress + (action == AccessibilityNodeInfo.ACTION_SCROLL_FORWARD ? 0.05f : -0.05f);
+        } else {
+            return super.performAccessibilityAction(action, arguments);
         }
-        return super.performAccessibilityAction(action, arguments);
+        if (delegate == null || !Float.isFinite(target)) return false;
+        progress = Math.max(0f, Math.min(1f, target));
+        delegate.onSeekEnd(progress, true);
+        invalidate();
+        return true;
     }
 }

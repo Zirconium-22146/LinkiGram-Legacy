@@ -31,6 +31,10 @@ public final class LinkiSettingsSearch {
                     + " LinkiGram Linki Линкиграм Линки " + english;
         }
     }
+    public static SearchResult[] catalog(BaseFragment host) {
+        return append(new SearchResult[0], host);
+    }
+
     public static SearchResult[] append(SearchResult[] stock, BaseFragment host) {
         ArrayList<SearchResult> all = new ArrayList<>(Arrays.asList(stock));
         LinkiSettingsCatalog.add(all, host);
@@ -57,21 +61,28 @@ public final class LinkiSettingsSearch {
     private static String normalize(String value) {
         return value.toLowerCase(Locale.ROOT).replace('ё', 'е').trim();
     }
-    private static boolean word(String text, String token) { return (" " + text).contains(" " + token); }
+    private static int wordStart(String text, String token) {
+        for (int start = text.indexOf(token); start >= 0; start = text.indexOf(token, start + 1)) {
+            if (start == 0 || !Character.isLetterOrDigit(text.codePointBefore(start))) {
+                return start;
+            }
+        }
+        return -1;
+    }
     public static CharSequence match(SearchResult item, String query, int color) {
         Result result = (Result) item;
         String indexed = normalize(result.keywords);
         String translit = normalize(LocaleController.getInstance().getTranslitString(indexed));
         String[] tokens = normalize(query).split("\\s+");
         SpannableStringBuilder display = new SpannableStringBuilder(result.searchTitle);
-        String title = " " + normalize(result.searchTitle);
+        String title = normalize(result.searchTitle);
         boolean any = false;
         for (String token : tokens) {
             if (token.isEmpty()) continue;
             any = true;
             String latinToken = normalize(LocaleController.getInstance().getTranslitString(token));
-            if (!word(indexed, token) && !word(translit, latinToken)) return null;
-            int start = title.indexOf(" " + token);
+            if (wordStart(indexed, token) < 0 && (latinToken.isEmpty() || wordStart(translit, latinToken) < 0)) return null;
+            int start = wordStart(title, token);
             if (start >= 0 && start + token.length() <= display.length())
                 display.setSpan(new ForegroundColorSpan(color), start, start + token.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }

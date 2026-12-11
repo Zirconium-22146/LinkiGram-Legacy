@@ -1,0 +1,122 @@
+/*
+ * Adapted from https://github.com/archisvaze/liquid-glass/blob/main/webgl.html
+ *
+ * MIT License
+ * Copyright (c) 2026 Archis Vaze
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+uniform shader img;
+uniform float2 center;
+uniform float2 half_size;
+uniform float2 scene_size;
+uniform float density;
+uniform float lift;
+uniform float dark_theme;
+
+float capsuleDistance(float2 point, float radius) {
+    float2 axis = max(half_size - radius, 0.0);
+    return length(point - clamp(point, -axis, axis)) - radius;
+}
+
+float4 backdropAt(float2 point) {
+    return float4(img.eval(clamp(point, float2(0.5), scene_size - 0.5)));
+}
+
+half4 main(float2 coord) {
+    float2 point = coord - center;
+    float radius = min(half_size.x, half_size.y);
+    float2 axis = max(half_size - radius, 0.0);
+    float2 radial = point - clamp(point, -axis, axis);
+    float radialLength = length(radial);
+    float distance = capsuleDistance(point, radius);
+    if (distance > 0.75) {
+        // Short contact shadow. Its falloff and offset grow with the lens lift.
+        float shadowDistance = max(0.0, capsuleDistance(point - float2(0.0, 2.0 * density * lift), radius));
+        float reach = max(density * (1.0 + 3.5 * lift), 1.0);
+        float shadow = exp(-shadowDistance * shadowDistance / (reach * reach));
+        return half4(0.0, 0.0, 0.0, shadow * 0.18 * lift);
+    }
+
+    float coverage = 1.0 - smoothstep(-0.75, 0.75, distance);
+    float depth = max(-distance, 0.0);
+    float bezel = max(1.0, min(radius * 0.68, 14.0 * density));
+    float edge = 1.0 - clamp(depth / bezel, 0.0, 1.0);
+    float2 outward = radial / max(radialLength, 0.001);
+
+    // The rounded slab samples further inside the shape at its rim. A convex
+    // centre magnifies continuously into that bevel, without clamping to the pill.
+    float bend = bezel * (0.18 + 0.22 * lift) * edge * edge;
+    float2 samplePoint = center + point * (1.0 - 0.12 * lift) - outward * bend;
+    float dispersion = min(bend * 0.055, 0.65 * density);
+    // Composite premultiplied taps over the undistorted sample before
+    // splitting channels. Transparent padding cannot darken the fringe.
+    float4 local = backdropAt(coord);
+    float4 sceneColor = backdropAt(samplePoint);
+    sceneColor += local * (max(local.a - sceneColor.a, 0.0) / max(local.a, 0.001));
+    float4 redSample = backdropAt(samplePoint + outward * dispersion);
+    redSample += sceneColor * (1.0 - redSample.a);
+    float4 blueSample = backdropAt(samplePoint - outward * dispersion);
+    blueSample += sceneColor * (1.0 - blueSample.a);
+    float3 color = float3(redSample.r / max(redSample.a, 0.001),
+        sceneColor.g / max(sceneColor.a, 0.001), blueSample.b / max(blueSample.a, 0.001));
+
+    // Very small, symmetric sampling footprint. Refraction above operates on
+    // coordinates; this only softens the lifted centre enough to separate it.
+    float soft = density * (0.55 + 0.65 * lift) * (1.0 - 0.55 * edge);
+    float4 surroundings = (backdropAt(samplePoint + float2(soft, 0.0))
+        + backdropAt(samplePoint - float2(soft, 0.0))
+        + backdropAt(samplePoint + float2(0.0, soft))
+        + backdropAt(samplePoint - float2(0.0, soft))) * 0.25;
+    surroundings += sceneColor * (1.0 - surroundings.a);
+    color = mix(color, surroundings.rgb / max(surroundings.a, 0.001), 0.23);
+
+    // Round-slab normal and Schlick Fresnel reflectance. The bevel responds
+    // to the light direction and to the captured scene's luminance.
+    float2 face = clamp(point / max(half_size, float2(1.0)), -1.0, 1.0) * 0.54;
+    float2 slope = mix(face, outward * 0.98, edge * edge);
+    float normalZ = sqrt(max(0.001, 1.0 - dot(slope, slope)));
+    float3 surfaceNormal = float3(slope, normalZ);
+    float grazing = 1.0 - normalZ;
+    float grazing2 = grazing * grazing;
+    float fresnel = 0.04 + 0.96 * grazing2 * grazing2 * grazing;
+    float3 light = normalize(float3(-0.57, -0.74, 0.37));
+    float3 halfVector = normalize(light + float3(0.0, 0.0, 1.0));
+    float alignment = max(dot(surfaceNormal, halfVector), 0.0);
+    float alignment2 = alignment * alignment;
+    float alignment4 = alignment2 * alignment2;
+    float alignment8 = alignment4 * alignment4;
+    float alignment9 = alignment8 * alignment;
+    float specular = alignment9 * alignment9;
+    float luminance = dot(color, float3(0.2126, 0.7152, 0.0722));
+    float3 tint = mix(float3(1.0), float3(0.12, 0.13, 0.15), dark_theme);
+    float tintWeight = mix(0.06 + 0.08 * (1.0 - luminance), 0.08 + 0.12 * luminance, dark_theme);
+    color = mix(color, tint, tintWeight);
+    // Reflect a broad overhead source. Even a uniform backdrop has a
+    // light-facing and a shaded side, while transmitted detail remains visible.
+    float3 reflected = reflect(float3(0.0, 0.0, -1.0), surfaceNormal);
+    float sky = smoothstep(-0.55, 0.7, dot(reflected.xy, light.xy));
+    float incidence = 1.0 - normalZ;
+    color = mix(color, float3(sky), 0.105 + 0.16 * incidence * incidence);
+    color *= 1.0 - fresnel * (0.07 + 0.13 * luminance);
+    color += (1.0 - color) * specular * (0.20 + 0.13 * lift) * edge;
+
+    float alpha = sceneColor.a * coverage * lift;
+    return half4(clamp(color, 0.0, 1.0) * alpha, alpha);
+}

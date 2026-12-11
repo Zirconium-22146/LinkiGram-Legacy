@@ -51,6 +51,12 @@ public class SeekBar {
     }
 
     private static Paint paint;
+    private final Path expressiveWavePath = new Path();
+    private boolean expressiveWaveEnabled;
+    private boolean expressiveWavePlaying;
+    private float expressiveWaveAmplitude;
+    private float expressiveWavePhase;
+    private long expressiveWaveLastFrame;
     private static int thumbWidth;
     private float thumbProgress;
     private int thumbX = 0;
@@ -193,6 +199,52 @@ public class SeekBar {
         lineHeight = value;
     }
 
+    public void setExpressiveWave(boolean enabled, boolean playing) {
+        if (expressiveWaveEnabled != enabled || expressiveWavePlaying != playing) {
+            expressiveWaveEnabled = enabled;
+            expressiveWavePlaying = playing;
+            expressiveWaveLastFrame = 0;
+            if (parentView != null) parentView.invalidate();
+        }
+    }
+
+    private void drawExpressiveWave(Canvas canvas, RectF bounds) {
+        final long now = SystemClock.uptimeMillis();
+        final float dt = expressiveWaveLastFrame == 0 ? 0 : Math.min(0.1f, (now - expressiveWaveLastFrame) / 1000f);
+        expressiveWaveLastFrame = now;
+        final float target = expressiveWavePlaying && org.telegram.messenger.SharedConfig.animationsEnabled() ? 1f : 0f;
+        expressiveWaveAmplitude += (target - expressiveWaveAmplitude) * (1f - (float) Math.exp(-dt * 9f));
+        if (Math.abs(target - expressiveWaveAmplitude) < 0.001f) expressiveWaveAmplitude = target;
+        final float wavelength = AndroidUtilities.dp(14);
+        if (target > 0) expressiveWavePhase = (expressiveWavePhase + dt * AndroidUtilities.dp(24)) % wavelength;
+        if (parentView != null && parentView.isAttachedToWindow() && (target > 0 || expressiveWaveAmplitude > 0)) {
+            parentView.postInvalidateOnAnimation();
+        } else {
+            expressiveWaveLastFrame = 0;
+        }
+        final float length = bounds.width();
+        if (length <= 0) return;
+        final float step = Math.max(1f, AndroidUtilities.dp(2));
+        expressiveWavePath.rewind();
+        expressiveWavePath.moveTo(bounds.left, bounds.centerY());
+        for (float x = step; x < length; x += step) {
+            float envelope = Math.min(1f, Math.min(x, length - x) / Math.max(1f, wavelength / 2f));
+            expressiveWavePath.lineTo(bounds.left + x, bounds.centerY() + AndroidUtilities.dp(2)
+                    * expressiveWaveAmplitude * envelope * (float) Math.sin((x - expressiveWavePhase) * Math.PI * 2 / wavelength));
+        }
+        expressiveWavePath.lineTo(bounds.right, bounds.centerY());
+        final Paint.Style oldStyle = paint.getStyle();
+        final float oldWidth = paint.getStrokeWidth();
+        final Paint.Cap oldCap = paint.getStrokeCap();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(bounds.height(), AndroidUtilities.dp(2)));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawPath(expressiveWavePath, paint);
+        paint.setStyle(oldStyle);
+        paint.setStrokeWidth(oldWidth);
+        paint.setStrokeCap(oldCap);
+    }
+
     public void draw(Canvas canvas) {
         if (alpha <= 0) {
             return;
@@ -210,7 +262,11 @@ public class SeekBar {
         }
         rect.set(thumbWidth / 2, height / 2 - lineHeight / 2, thumbWidth / 2 + (pressed ? draggingThumbX : thumbX), height / 2 + lineHeight / 2);
         paint.setColor(progressColor);
-        drawProgressBar(canvas, rect, paint);
+        if (expressiveWaveEnabled && (timestamps == null || timestamps.isEmpty())) {
+            drawExpressiveWave(canvas, rect);
+        } else {
+            drawProgressBar(canvas, rect, paint);
+        }
         paint.setColor(circleColor);
 
         int newRad = AndroidUtilities.dp(pressed ? 8 : 6);

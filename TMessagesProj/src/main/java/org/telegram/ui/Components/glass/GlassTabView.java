@@ -114,7 +114,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (!materialMainTab) return;
         colorOsMainTab = app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled();
         // Material 3 shares the icon-over-label dock, with its own palette.
-        stackedMainTab = colorOsMainTab || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled()
+        stackedMainTab = colorOsMainTab
                 || app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()
                 && org.telegram.ui.MainTabsLayout.getBottomNavigationMode() == org.telegram.ui.MainTabsLayout.BOTTOM_NAVIGATION_MODE_SHOW;
         imageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.LEFT | Gravity.CENTER_VERTICAL, 12, 0, 0, 0));
@@ -242,6 +242,15 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 paintCounterBackground.setColor(Theme.multAlpha(indicatorColor, alpha));
             } else {
                 tmpRectF.set(0, 0, viewWidth, getHeight());
+            }
+            if (stackedMainTab && pressScale > 0f) {
+                // LinkiGram: the selected-tab pill inflates under the finger (iOS liquid-glass
+                // tab bar). It grows sideways and downward only, so it stays inside the tab,
+                // whose children are clipped by the parent.
+                final float growX = dp(4f) * pressScale;
+                tmpRectF.left -= growX;
+                tmpRectF.right += growX;
+                tmpRectF.bottom += dp(7f) * pressScale;
             }
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
             final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
@@ -415,6 +424,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private boolean lastIsSelected;
     private int lastIconAnimationRaw;
     private long lastBotIconId;
+    /**
+     * The attach strip's tabs (views that are rebound and re-attached): a state set without an animation shows its
+     * final frame at once and never plays, also when the view is attached again.
+     */
+    private boolean iconJumpsWithoutAnimation;
+    /** The icon rests at the final frame of the selected state {@code restingSelected} (see showIconStateNow). */
+    private boolean iconAtRest;
+    private boolean restingSelected;
 
     private void checkPlayAnimation(boolean animated) {
         final boolean isSelected = isSelectedAnimator.getValue();
@@ -454,6 +471,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             applyColors();
             return;
         }
+
+        if (!animated && iconJumpsWithoutAnimation) {
+            showIconStateNow(isSelected);
+            return;
+        }
+        iconAtRest = false;
 
         final int animationToSet = isSelected ?
             tabAnimation.iconToFilled : tabAnimation.iconToOutline;
@@ -588,6 +611,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public static GlassTabView createAttachTab(Context context, Theme.ResourcesProvider resourcesProvider) {
         GlassTabView tab = new GlassTabView(context);
         tab.resourcesProvider = resourcesProvider;
+        tab.iconJumpsWithoutAnimation = true;
         tab.selfMeasure = true;
         tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
         tab.textView.setPadding(dp(8), 0, dp(8), 0);
@@ -635,6 +659,26 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public float attachScale = 1;
     public void setAttachScale(float scale) {
+        attachScale = scale;
+        applyContentScale();
+    }
+
+    /**
+     * LinkiGram: 0..1 press factor driven by the parent bar while a tab is held, so the
+     * icon and (for the docked icon-over-label pill) the selected-tab capsule grow under
+     * the finger, the way the iOS tab bar pops on press.
+     */
+    private float pressScale;
+    public void setPressScale(float scale) {
+        if (pressScale != scale) {
+            pressScale = scale;
+            applyContentScale();
+            invalidate();
+        }
+    }
+
+    private void applyContentScale() {
+        final float scale = attachScale * (1f + pressScale * 0.10f);
         textView.setScaleX(scale);
         textView.setScaleY(scale);
         imageView.setScaleX(scale);
@@ -643,7 +687,6 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             backupImageView.setScaleX(scale);
             backupImageView.setScaleY(scale);
         }
-        attachScale = scale;
         invalidate();
     }
 
@@ -689,6 +732,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public enum TabAnimation {
         CONTACTS(R.raw.tab_contacts),
+        NEWS(R.raw.tab_news),
         CALLS(R.raw.tab_calls),
         CHATS(R.raw.tab_chats),
         SETTINGS(R.raw.tab_settings),
@@ -767,6 +811,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tabAnimationBot = null;
         lastIconAnimationRaw = 0;
         lastBotIconId = 0;
+        iconAtRest = false;
         imageView.clearAnimationDrawable();
         checkPlayAnimation(false);
     }

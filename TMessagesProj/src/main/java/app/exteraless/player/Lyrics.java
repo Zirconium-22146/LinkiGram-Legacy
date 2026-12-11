@@ -15,12 +15,18 @@ public final class Lyrics {
 
     public static final class Line {
         public final long time;
+        public final long endTime;
         public final String text;
         public final ArrayList<Word> words;
 
         Line(long time, String text) { this(time, text, new ArrayList<>()); }
         Line(long time, String text, ArrayList<Word> words) {
+            this(time, -1, text, words);
+        }
+
+        Line(long time, long endTime, String text, ArrayList<Word> words) {
             this.time = time;
+            this.endTime = endTime;
             this.text = text;
             this.words = words;
         }
@@ -28,8 +34,16 @@ public final class Lyrics {
 
     public static final class Word {
         public final long time;
+        public final long endTime;
         public final int start, end;
-        Word(long time, int start, int end) { this.time = time; this.start = start; this.end = end; }
+        Word(long time, int start, int end) { this(time, -1, start, end); }
+
+        Word(long time, long endTime, int start, int end) {
+            this.time = time;
+            this.endTime = endTime;
+            this.start = start;
+            this.end = end;
+        }
 
     }
 
@@ -43,7 +57,12 @@ public final class Lyrics {
     public final boolean instrumental;
     public final int source;
     public final String provider;
-    public boolean providerTopPriority;
+    public String sourceId;
+    public String adapterProvider;
+    public String upstreamProvider;
+    public String sourceUrl;
+    public String timing;
+    boolean cacheable = true;
     public double providerQuality;
     public int providerSyncRank = -1;
 
@@ -53,6 +72,7 @@ public final class Lyrics {
         this.instrumental = instrumental;
         this.source = source;
         this.provider = provider;
+        sourceId = provider == null ? "file" : provider.toLowerCase(Locale.ROOT);
     }
 
     public static Lyrics instrumental(int source, String provider) {
@@ -60,7 +80,27 @@ public final class Lyrics {
     }
 
     static Lyrics synced(ArrayList<Line> lines, int source, String provider) {
+        lines.sort((a, b) -> Long.compare(a.time, b.time));
+        for (int i = 0; i < lines.size(); i++) {
+            Line line = lines.get(i);
+            long previousTime = line.time;
+            int previousEnd = 0;
+            for (Word word : line.words) {
+                if (word.time < previousTime || word.start < previousEnd || word.end <= word.start || word.end > line.text.length()
+                        || (line.endTime >= 0 && (word.time >= line.endTime || word.endTime > line.endTime))
+                        || (word.endTime >= 0 && word.endTime <= word.time)) {
+                    lines.set(i, new Line(line.time, line.endTime, line.text, new ArrayList<>()));
+                    break;
+                }
+                previousTime = word.time;
+                previousEnd = word.end;
+            }
+        }
         return new Lyrics(lines, true, false, source, provider);
+    }
+
+    public boolean hasWords() {
+        return lines.stream().anyMatch(line -> !line.words.isEmpty());
     }
 
     public String toText() {
@@ -68,7 +108,7 @@ public final class Lyrics {
         for (Line line : lines) {
             if (synced) {
                 long t = Math.max(0, line.time);
-                sb.append(String.format(Locale.US, "[%02d:%02d.%02d]", t / 60000, t / 1000 % 60, t % 1000 / 10));
+                sb.append(String.format(Locale.US, "[%02d:%02d.%03d]", t / 60000, t / 1000 % 60, t % 1000));
             }
             if (!line.words.isEmpty()) {
                 int cursor = 0;
@@ -159,8 +199,14 @@ public final class Lyrics {
                 }
                 out.add(l);
             }
-            return out.isEmpty() ? null : new Lyrics(out, true, false, source, provider);
+            return out.isEmpty() ? null : synced(out, source, provider);
         }
+        return plain(normalized, source, provider);
+    }
+
+    static Lyrics plain(String text, int source, String provider) {
+        if (TextUtils.isEmpty(text)) return null;
+        String[] raw = text.replace("\r\n", "\n").replace('\r', '\n').split("\n");
         ArrayList<Line> plain = new ArrayList<>();
         for (String row : raw) {
             String line = row.trim();

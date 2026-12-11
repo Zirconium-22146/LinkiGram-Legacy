@@ -83,6 +83,7 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.PopupNotificationActivity;
 import org.telegram.ui.Stories.recorder.StoryEntry;
 import org.telegram.ui.Wallet.GramWallet;
+import org.telegram.ui.Wallet.CurrenciesController;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -411,9 +412,68 @@ public class NotificationsController extends BaseController implements Notificat
         });
     }
 
+    /**
+     * Local notification for the plugin AI agent finishing while the app is in the
+     * background. Tapping it opens the agent screen again, where the conversation
+     * and the answer are still available.
+     */
+    public void showPluginAgentNotification(String text) {
+        notificationsQueue.postRunnable(() -> {
+            if (!getUserConfig().isClientActivated()) {
+                return;
+            }
+            try {
+                String channelId = "plugin_agent_" + currentAccount;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    systemNotificationManager.createNotificationChannel(new NotificationChannel(
+                            channelId,
+                            LocaleController.getString(R.string.NM_PluginAgentNotificationChannel),
+                            NotificationManager.IMPORTANCE_DEFAULT));
+                }
+                Intent intent = new Intent(ApplicationLoader.applicationContext, LaunchActivity.class);
+                intent.setAction("app.nimarkogram.OPEN_PLUGIN_AGENT");
+                intent.putExtra("currentAccount", currentAccount);
+                PendingIntent contentIntent = PendingIntent.getActivity(
+                        ApplicationLoader.applicationContext, currentAccount, intent,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                NotificationCompat.Builder builder = new NotificationCompat.Builder(
+                        ApplicationLoader.applicationContext, channelId)
+                        .setSmallIcon(R.drawable.notification)
+                        .setContentTitle(LocaleController.getString(R.string.NM_PluginAgentTitle))
+                        .setContentText(text)
+                        .setStyle(new NotificationCompat.BigTextStyle()
+                                .bigText(text + "\n"
+                                        + LocaleController.getString(R.string.NM_PluginAgentTapToOpen)))
+                        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                        .setWhen(System.currentTimeMillis())
+                        .setAutoCancel(true)
+                        .setContentIntent(contentIntent);
+                notificationManager.notify("plugin_agent", currentAccount, builder.build());
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
+    public void cancelPluginAgentNotification() {
+        if (notificationManager == null) {
+            return;
+        }
+        try {
+            notificationManager.cancel("plugin_agent", currentAccount);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     private String getGramTransferNotification(MessageObject messageObject, String name) {
         TLRPC.TL_messageActionGramTransfer action = (TLRPC.TL_messageActionGramTransfer) messageObject.messageOwner.action;
         boolean unknown = UserObject.isService(messageObject.getDialogId());
+        if (unknown && !TextUtils.isEmpty(action.onramp_provider_name)) {
+            return LocaleController.formatString(R.string.NotificationGramTransferOnramp, GramWallet.formatGramsWithUnit(action.amount),
+                CurrenciesController.capitalizeFirstLetter(action.onramp_provider_name, java.util.Locale.getDefault()));
+        }
         boolean comment = !action.comment_encrypted && !TextUtils.isEmpty(action.comment);
         int stringId = unknown
                 ? (comment ? R.string.NotificationGramTransferUnknownComment : R.string.NotificationGramTransferUnknown)
@@ -2001,7 +2061,9 @@ public class NotificationsController extends BaseController implements Notificat
                             TLRPC.TL_messageActionStarGiftUnique.class,
                             TLRPC.TL_messageActionPaidMessagesPrice.class,
                             TLRPC.TL_messageActionPaidMessagesRefunded.class,
-                            TLRPC.TL_messageActionGiftTon.class
+                            TLRPC.TL_messageActionGiftTon.class,
+                            TLRPC.TL_messageActionBotInvite.class,
+                            TLRPC.TL_messageActionStarGiftOnchainOffer.class
                     )) {
                         return messageObject.messageText.toString();
                     } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionPhoneCall) {
@@ -2650,7 +2712,8 @@ public class NotificationsController extends BaseController implements Notificat
                         if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer) {
                             msg = getGramTransferNotification(messageObject, name);
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionChangeCreator ||
-                            messageObject.messageOwner.action instanceof TLRPC.TL_messageActionNewCreatorPending) {
+                            messageObject.messageOwner.action instanceof TLRPC.TL_messageActionNewCreatorPending ||
+                            messageObject.messageOwner.action instanceof TLRPC.TL_messageActionBotInvite) {
                             msg = messageObject.messageText.toString();
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSetSameChatWallPaper) {
                             msg = LocaleController.getString(R.string.WallpaperSameNotification);
@@ -2673,7 +2736,7 @@ public class NotificationsController extends BaseController implements Notificat
                             msg = messageObject.messageText.toString();
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGift || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftPremium || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionGiftTon) {
                             msg = messageObject.messageText.toString();
-                        } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftUnique) {
+                        } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftUnique || messageObject.messageOwner.action instanceof TLRPC.TL_messageActionStarGiftOnchainOffer) {
                             msg = messageObject.messageText.toString();
                         } else if (messageObject.messageOwner.action instanceof TLRPC.TL_messageActionSuggestBirthday) {
                             msg = messageObject.messageText.toString();

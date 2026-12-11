@@ -6,14 +6,12 @@ import static org.telegram.messenger.AndroidUtilities.lerp;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.graphics.Path;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,16 +26,28 @@ import androidx.dynamicanimation.animation.SpringForce;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.AnimatedLinearLayout;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
+import org.telegram.ui.Components.CubicBezierInterpolator;
+import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.glass.GlassTabView;
+import org.telegram.ui.Components.glass.TabCapsuleLens;
+import org.telegram.utils.glass.source.GlassSourceRenderNode;
 
 
 import me.vkryl.android.animator.ListAnimator;
 
 @SuppressLint("ViewConstructor")
-public class MainTabsLayout extends AnimatedLinearLayout {
+/** The tab bar's glass pill floats over the content: a menu's item lifted out of the content passes under it. */
+public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.ScrimOccluder {
+
+    @Override
+    public void getScrimOcclusions(Utilities.Callback<Path> shapes) {
+        if (getBackground() instanceof BlurredBackgroundDrawable) shapes.run(((BlurredBackgroundDrawable) getBackground()).getPath());
+    }
+
 
     private final Theme.ResourcesProvider resourcesProvider;
 
@@ -167,7 +177,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             for (int a = 0, N = getChildCount(); a < N; a++) {
                 final View child = getChildAt(a);
                 if (child instanceof Tab) {
-                    ((Tab) child).setTextSizeDp(app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled() || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled() || youDocked ? 11f : 14f);
+                    ((Tab) child).setTextSizeDp(app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled() || youDocked ? 11f : 14f);
                 }
             }
         } else {
@@ -177,8 +187,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         if (youNavigationStyle) {
             // Material You uses compact icon slots; ColorOS gets a full-width,
             // equal-width icon-and-label bar of its own.
-            final boolean colorOs = app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
-                    || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled();
+            final boolean colorOs = app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled();
             final int visibleCount = Math.max(1, visibleChildCount);
             final int gap = colorOs || youDocked ? 0 : dp(2);
             final int gapsWidth = gap * (visibleCount - 1);
@@ -394,7 +403,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             final View child = getChildAt(a);
             if (child instanceof GlassTabView) {
                 ((GlassTabView) child).setSelected(child == tab, animated);
-                ((GlassTabView) child).setSkipDrawSelector(!app.nimarkogram.messenger.appearance.AppearanceConfig.newNavigationBarStyle());
+                ((GlassTabView) child).setSkipDrawSelector(usesMovingSelector());
             }
         }
         moveSelectorTo(tab, animated);
@@ -409,7 +418,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);
             if (child instanceof GlassTabView) {
-                ((GlassTabView) child).setSkipDrawSelector(!app.nimarkogram.messenger.appearance.AppearanceConfig.newNavigationBarStyle());
+                ((GlassTabView) child).setSkipDrawSelector(usesMovingSelector());
             }
         }
         moveSelectorTo(selected, animated);
@@ -501,6 +510,11 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         super.draw(canvas);
     }
 
+    private static boolean usesMovingSelector() {
+        return app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()
+                || !app.nimarkogram.messenger.appearance.AppearanceConfig.newNavigationBarStyle();
+    }
+
     private void updateSelectorColor() {
         if (isTopTabs()) {
             selectorPaint.setColor(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider));
@@ -508,7 +522,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
         }
         final int background = Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
         final boolean dark = androidx.core.graphics.ColorUtils.calculateLuminance(background) < 0.5;
-        selectorPaint.setColor(dark ? 0x24FFFFFF : 0x14000000);
+        selectorPaint.setColor(dark ? 0x1FFFFFFF : 0x10000000);
     }
 
     @Override
@@ -528,51 +542,112 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             super.dispatchDraw(canvas);
             return;
         }
-        if (selectorInitialized && !app.nimarkogram.messenger.appearance.AppearanceConfig.newNavigationBarStyle()) {
-            final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
-            final float sWidth = getInterpolatedWidthByX(x, this);
-            final float sHeight = getHeight() - getPaddingTop() - getPaddingBottom();
-            selectorRect.set(x - sWidth / 2f, (getHeight() - sHeight) / 2f,
-                    x + sWidth / 2f, (getHeight() + sHeight) / 2f);
-            final float radius = sHeight / 2f;
-            canvas.save();
-            final float travel = Math.min(0.18f,
-                    Math.abs(selectorTargetX - x) / Math.max(1f, sWidth) * 0.16f);
-            final boolean liquidGlass = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
-            if (liquidGlass) {
-                canvas.scale((selectorStretchX + travel) * (1f + selectorPress * 0.08f),
-                        (selectorStretchY - travel * 0.3f) * (1f + selectorPress * 0.20f),
-                        x, getHeight() / 2f);
+        if (selectorInitialized && usesMovingSelector()) {
+            layoutSelectorRect();
+            if (!selectorRect.isEmpty()) {
+                final float lift = liftFromDrag ? Math.max(0f, Math.min(1f, selectorPress)) : 0f;
+                final boolean lensDrawn = lift > 0.01f && canvas.isHardwareAccelerated()
+                        && canLiftSelector() && drawLiftedSelector(canvas, lift);
+                final int alpha = selectorPaint.getAlpha();
+                if (lensDrawn) {
+                    selectorPaint.setAlpha(Math.round(alpha * (1f - lift)));
+                }
+                final float radius = Math.min(selectorRect.width(), selectorRect.height()) / 2f;
+                canvas.drawRoundRect(selectorRect, radius, radius, selectorPaint);
+                selectorPaint.setAlpha(alpha);
             }
-            canvas.drawRoundRect(selectorRect, radius, radius, selectorPaint);
-            if (liquidGlass) {
-                final float lightOffset = Math.max(-sWidth * 0.35f,
-                        Math.min(sWidth * 0.35f, selectorTargetX - x));
-                selectorLightMatrix.setTranslate(x + lightOffset, 0);
-                selectorLightShader.setLocalMatrix(selectorLightMatrix);
-                canvas.drawRoundRect(selectorRect, radius, radius, selectorHighlightPaint);
-                canvas.drawRoundRect(selectorRect, radius, radius, selectorEdgePaint);
-            }
-            canvas.restore();
         }
-
+        // The material samples the page only. Tab labels and icons are drawn once, above it.
         super.dispatchDraw(canvas);
     }
 
+    private TabCapsuleLens capsuleLens;
+    private boolean liftFromDrag;
+    private float dragGrabOffset;
+    private float dragCapsuleWidth;
+    private float dragCapsuleHeight;
+
+    private boolean canLiftSelector() {
+        final Drawable background = getBackground();
+        if (!app.nimarkogram.messenger.appearance.ClientTheme.glassRefractionEnabled()
+                || !(background instanceof BlurredBackgroundDrawable)
+                || !(((BlurredBackgroundDrawable) background).getUnwrappedSource() instanceof GlassSourceRenderNode)) {
+            return false;
+        }
+        if (capsuleLens == null) {
+            capsuleLens = new TabCapsuleLens();
+        }
+        return capsuleLens.isReady();
+    }
+
+    private boolean drawLiftedSelector(Canvas canvas, float lift) {
+        final BlurredBackgroundDrawable panel = (BlurredBackgroundDrawable) getBackground();
+        final int width = getWidth();
+        final int height = getHeight();
+        if (width <= 0 || height <= 0 || dragCapsuleWidth <= 0f || dragCapsuleHeight <= 0f) {
+            return false;
+        }
+        final Canvas backdrop = capsuleLens.beginScene(width, height);
+        final boolean captured;
+        try {
+            final int padding = TabCapsuleLens.scenePadding();
+            captured = panel.drawBackdrop(backdrop, -padding, -padding, width + padding, height + padding);
+            if (captured) {
+                // The raised selector sits above the panel. Record only its material;
+                // the view's selector, labels and icons are drawn separately below.
+                panel.draw(backdrop);
+            }
+        } finally {
+            capsuleLens.endScene();
+        }
+        if (!captured) {
+            capsuleLens.clearScene();
+            return false;
+        }
+
+        final float lensWidth = (selectorRect.width() + (dragCapsuleWidth - selectorRect.width()) * lift)
+                * selectorStretchX + dp(8) * lift;
+        final float lensHeight = (selectorRect.height() + (dragCapsuleHeight - selectorRect.height()) * lift)
+                * selectorStretchY + dp(8) * lift;
+        return capsuleLens.draw(canvas, selectorRect.centerX(), selectorRect.centerY() - dp(2) * lift,
+                lensWidth, lensHeight, lift, Theme.isCurrentThemeDark());
+    }
+
+    private void layoutSelectorRect() {
+        final boolean you = app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled();
+        final boolean stackedYou = you && getBottomNavigationMode() == BOTTOM_NAVIGATION_MODE_SHOW;
+        final float x = animatedLongSelectedViewCenterX + animatedLongSelectedViewOffsetX;
+        final float slotWidth = getInterpolatedWidthByX(x, this);
+        final float sWidth = stackedYou
+                ? Math.min(dp(74), Math.max(0, slotWidth - dp(4)))
+                : slotWidth;
+        final float sHeight = stackedYou
+                ? Math.min(dp(46), getHeight() - getPaddingTop() - getPaddingBottom())
+                : getHeight() - getPaddingTop() - getPaddingBottom();
+        final float top = stackedYou
+                ? getPaddingTop() + (getHeight() - getPaddingTop() - getPaddingBottom() - sHeight) / 2f
+                : (getHeight() - sHeight) / 2f;
+        selectorRect.set(x - sWidth / 2f, top, x + sWidth / 2f, top + sHeight);
+    }
+
+    private void prepareLiftedDrag() {
+        layoutSelectorRect();
+        dragGrabOffset = selectorRect.centerX() - touchDownX;
+        dragCapsuleWidth = selectorRect.width();
+        dragCapsuleHeight = selectorRect.height();
+        liftFromDrag = true;
+        animatedLongSelectedViewOffsetX = 0;
+    }
 
     final Paint selectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint selectorHighlightPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint selectorEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF selectorRect = new RectF();
-    private final Matrix selectorLightMatrix = new Matrix();
-    private final LinearGradient selectorLightShader = new LinearGradient(-dp(40), 0, dp(40), 0,
-            new int[]{0x00FFFFFF, 0x10FFFFFF, 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
     private boolean selectorInitialized;
     private boolean selectorFollowsPager;
     private float selectorTargetX;
     private float selectorStretchX = 1f;
     private float selectorStretchY = 1f;
     private float selectorPress;
+    private View pressedTab;
     private final SpringAnimation selectorPressAnimation = new SpringAnimation(this,
             new FloatPropertyCompat<MainTabsLayout>("selectorPress") {
                 @Override
@@ -583,6 +658,9 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 @Override
                 public void setValue(MainTabsLayout object, float value) {
                     object.selectorPress = value;
+                    if (object.pressedTab instanceof GlassTabView) {
+                        ((GlassTabView) object.pressedTab).setPressScale(value);
+                    }
                     object.invalidate();
                 }
             }).setSpring(new SpringForce(0f).setStiffness(500f).setDampingRatio(0.8f));
@@ -637,11 +715,6 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     });
 
     {
-        selectorHighlightPaint.setColor(Color.WHITE);
-        selectorHighlightPaint.setShader(selectorLightShader);
-        selectorEdgePaint.setStyle(Paint.Style.STROKE);
-        selectorEdgePaint.setStrokeWidth(dp(0.75f));
-        selectorEdgePaint.setColor(0x10FFFFFF);
         selectorStretchXAnimation.setSpring(new SpringForce(1f).setStiffness(420f).setDampingRatio(0.42f));
         selectorStretchYAnimation.setSpring(new SpringForce(1f).setStiffness(420f).setDampingRatio(0.42f));
         selectedTabPositionOffsetX.setSpring(new SpringForce(1)
@@ -655,23 +728,52 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     private float animatedLongSelectedViewCenterX;
     private float animatedLongSelectedViewOffsetX;
 
+    private void setPressedTab(@Nullable View tab) {
+        if (pressedTab == tab) {
+            return;
+        }
+        final View previous = pressedTab;
+        pressedTab = tab;
+        if (previous instanceof GlassTabView) {
+            ((GlassTabView) previous).setPressScale(0f);
+        }
+        if (tab instanceof GlassTabView) {
+            ((GlassTabView) tab).setPressScale(selectorPress);
+        }
+    }
+
     private final int touchSlop;
     private int selectorPointerId = -1;
     private float touchDownX;
     private float touchDownY;
     private boolean isDraggingSelector;
     private View dragOriginalTab;
+    private Runnable pendingTabLongClick;
+
+    boolean deferLongClickForGlassDrag(View tab, Runnable action) {
+        if (selectorPointerId == -1 || findTabUnder(touchDownX, touchDownY) != tab || !canLiftSelector()) {
+            return false;
+        }
+        // The account menu must not take the pointer before a held press becomes a drag.
+        pendingTabLongClick = action;
+        return true;
+    }
+
 
     private void updateDragSelector(float x) {
-        final float nextX = clampXToChildrenCenters(x, this);
+        final boolean reference = liftFromDrag;
+        final float nextX = clampXToChildrenCenters(reference ? x + dragGrabOffset : x, this);
         final float movement = Math.min(0.12f,
                 Math.abs(nextX - animatedLongSelectedViewCenterX) / Math.max(1f, dp(72)));
         animatedLongSelectedViewCenterX = nextX;
         selectorTargetX = nextX;
-        selectorStretchX = 1.04f + movement;
-        selectorStretchY = 0.98f - movement * 0.3f;
+        if (reference) {
+            selectorStretchXAnimation.animateToFinalPosition(1f + movement * 0.72f);
+            selectorStretchYAnimation.animateToFinalPosition(1f - movement * 0.38f);
+        }
         selectorInitialized = true;
         final View nearest = findNearestVisibleChildByX(nextX, this);
+        setPressedTab(reference ? null : nearest);
         for (int i = 0; i < getChildCount(); i++) {
             final View child = getChildAt(i);
             if (child instanceof GlassTabView) {
@@ -682,7 +784,8 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     }
 
     private void finishSelectorDrag(boolean cancelled, float x) {
-        final View target = cancelled ? dragOriginalTab : findNearestVisibleChildByX(x, this);
+        final View target = cancelled ? dragOriginalTab
+                : findNearestVisibleChildByX(liftFromDrag ? x + dragGrabOffset : x, this);
         isDraggingSelector = false;
         // Restore the committed tab before asking the host to switch pages. Its click
         // listener can refuse a switch while another navigation gesture is active.
@@ -719,14 +822,20 @@ public class MainTabsLayout extends AnimatedLinearLayout {
     public boolean dispatchTouchEvent(MotionEvent event) {
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
-                || action == MotionEvent.ACTION_POINTER_UP) {
+                || action == MotionEvent.ACTION_POINTER_UP
+                && event.getPointerId(event.getActionIndex()) == selectorPointerId) {
+            // The spring keeps driving the pressed tab back to 1x, so the reference stays
+            // until the next press replaces it.
             selectorPressAnimation.animateToFinalPosition(0f);
         }
         if (action == MotionEvent.ACTION_DOWN) {
-            selectorPointerId = findTabUnder(event.getX(), event.getY()) != null
-                    ? event.getPointerId(0) : -1;
+            pendingTabLongClick = null;
+            final View under = findTabUnder(event.getX(), event.getY());
+            selectorPointerId = under != null ? event.getPointerId(0) : -1;
+            liftFromDrag = false;
             touchDownX = event.getX();
             touchDownY = event.getY();
+            setPressedTab(under);
             if (selectorPointerId != -1) {
                 selectorPressAnimation.animateToFinalPosition(1f);
             }
@@ -740,6 +849,7 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             final float x = pointerIndex >= 0 ? event.getX(pointerIndex) : touchDownX;
             final float y = pointerIndex >= 0 ? event.getY(pointerIndex) : touchDownY;
             if (pointerLost || action == MotionEvent.ACTION_CANCEL) {
+                pendingTabLongClick = null;
                 if (isDraggingSelector) {
                     finishSelectorDrag(true, x);
                     return true;
@@ -756,18 +866,26 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                     return true;
                 }
             } else if (action == MotionEvent.ACTION_MOVE) {
+                if (Math.abs(y - touchDownY) > touchSlop) {
+                    pendingTabLongClick = null;
+                }
                 if (!isDraggingSelector && Math.abs(x - touchDownX) > touchSlop
                         && Math.abs(x - touchDownX) > Math.abs(y - touchDownY)) {
+                    pendingTabLongClick = null;
                     dragOriginalTab = findSelectedTab();
                     isDraggingSelector = true;
                     selectorFollowsPager = false;
                     selectedTabPositionX.cancel();
                     selectedTabPositionOffsetX.cancel();
-                    animatedLongSelectedViewOffsetX = animatedLongSelectedViewCenterX
-                            - clampXToChildrenCenters(x, this);
-                    selectedTabPositionOffsetX.animateToFinalPosition(0);
                     selectorStretchXAnimation.cancel();
                     selectorStretchYAnimation.cancel();
+                    if (canLiftSelector()) {
+                        prepareLiftedDrag();
+                    } else {
+                        animatedLongSelectedViewOffsetX = animatedLongSelectedViewCenterX
+                                - clampXToChildrenCenters(x, this);
+                        selectedTabPositionOffsetX.animateToFinalPosition(0);
+                    }
                     // Cancel the child's click/long press only once dragging is claimed.
                     final MotionEvent cancel = MotionEvent.obtain(event);
                     cancel.setAction(MotionEvent.ACTION_CANCEL);
@@ -787,13 +905,32 @@ public class MainTabsLayout extends AnimatedLinearLayout {
                 if (getParent() != null) {
                     getParent().requestDisallowInterceptTouchEvent(false);
                 }
+                final Runnable longClick = pendingTabLongClick;
+                pendingTabLongClick = null;
+                if (longClick != null) {
+                    super.dispatchTouchEvent(event);
+                    longClick.run();
+                    return true;
+                }
             }
         }
         return super.dispatchTouchEvent(event);
     }
 
     @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        // Navigating into a chat detaches this bar and clears its selector geometry.
+        // Restore it even when the committed tab has not changed.
+        setSelectorToSelectedTab(false);
+        post(() -> {
+            if (isAttachedToWindow()) setSelectorToSelectedTab(false);
+        });
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
+        pendingTabLongClick = null;
         if (isDraggingSelector) {
             isDraggingSelector = false;
             if (dragOriginalTab != null) {
@@ -801,13 +938,21 @@ public class MainTabsLayout extends AnimatedLinearLayout {
             }
         }
         selectorPointerId = -1;
+        liftFromDrag = false;
         dragOriginalTab = null;
+        if (Build.VERSION.SDK_INT >= 33 && capsuleLens != null) {
+            capsuleLens.clearScene();
+        }
         selectedTabPositionX.cancel();
         selectedTabPositionOffsetX.cancel();
         selectorStretchXAnimation.cancel();
         selectorStretchYAnimation.cancel();
         selectorPressAnimation.cancel();
         selectorPress = 0f;
+        if (pressedTab instanceof GlassTabView) {
+            ((GlassTabView) pressedTab).setPressScale(0f);
+        }
+        pressedTab = null;
         selectorStretchX = selectorStretchY = 1f;
         selectorInitialized = false;
         selectorFollowsPager = false;

@@ -327,7 +327,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
             return;
         }
 
-        final String method = MessagesController.getInstance(currentAccount).translationsManualEnabled;
+        final String method = MessagesController.getInstance(currentAccount).config.translationsManualEnabled.get();
         if ("alternative".equalsIgnoreCase(method)) {
             translateAlt();
             return;
@@ -532,7 +532,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
                 adapter.updateMainView(textViewContainer);
             } else {
                 if (isDismissed()) return;
-//                if ("system".equals(MessagesController.getInstance(currentAccount).translationsManualEnabled)) {
+//                if ("system".equals(MessagesController.getInstance(currentAccount).config.translationsManualEnabled.get())) {
 //                    translateSystem();
 //                    return;
 //                }
@@ -1409,7 +1409,7 @@ public class TranslateAlert2 extends BottomSheet implements NotificationCenter.N
             final Runnable[] dismiss = new Runnable[1];
 
             List<String> systemAllLanguages = null;
-//            if ("system".equals(MessagesController.getInstance(currentAccount).translationsManualEnabled)) {
+//            if ("system".equals(MessagesController.getInstance(currentAccount).config.translationsManualEnabled.get())) {
 //                systemAllLanguages = TranslateLanguage.getAllLanguages();
 //            }
             ArrayList<LocaleController.LocaleInfo> locales = TranslateController.getLocales();

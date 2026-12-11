@@ -1,6 +1,7 @@
 package org.telegram.tlrpc
 
 import com.squareup.kotlinpoet.ClassName
+import com.squareup.kotlinpoet.CodeBlock
 import com.squareup.kotlinpoet.FunSpec
 import com.squareup.kotlinpoet.KModifier
 import com.squareup.kotlinpoet.ParameterSpec
@@ -229,13 +230,14 @@ object SchemeCodeGen {
 
     private fun generateParamWrites(params: TlParams): List<String> {
         return params.list.mapNotNull {
+            val paramName = CodeBlock.of("%N", it.codegenName).toString()
             if (it.type is TlSchemaParamType.Flag.True) {
                 null
             } else if (it.optionalKey in params.multiParamsInOneFlag.keys) {
 
-                generateWriteOptionalMultiParamType("stream", it.optionalKey!!.codegenMultiFlagFieldName, it.codegenName, (it.type as TlSchemaParamType.Flag.Optional).type);
+                generateWriteOptionalMultiParamType("stream", it.optionalKey!!.codegenMultiFlagFieldName, paramName, (it.type as TlSchemaParamType.Flag.Optional).type);
             } else {
-                generateWriteStatement("stream", it.codegenName, it.type)
+                generateWriteStatement("stream", paramName, it.type)
             }
         }
     }

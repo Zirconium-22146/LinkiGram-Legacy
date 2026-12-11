@@ -14,6 +14,8 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import app.nimarkogram.messenger.appearance.ClientTheme;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
@@ -81,11 +83,12 @@ public final class ProfileButtonsGlass {
     private final Object captureCanvas;
     @Nullable
     private final GlassSource photoSource;
+    private final GlassSource refractiveSource;
 
     private final Source actionsSource;
     private final Source headerSource;
 
-    /** The action buttons and the music pills: no lens, the buttons are flat. */
+    /** The action buttons and the music pills over the live profile header. */
     public final BlurredBackgroundDrawableViewFactory actionsFactory;
     /** The header's buttons: the lens of the simple screens, their glass once the header is one. */
     public final BlurredBackgroundDrawableViewFactory headerFactory;
@@ -102,6 +105,7 @@ public final class ProfileButtonsGlass {
     private float simpleProgress;
 
     public ProfileButtonsGlass(@NonNull GlassEngine engine, @NonNull BaseFragmentSimpleGlass simpleGlass) {
+        refractiveSource = simpleGlass.factory.getSource();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             simpleGlass.setCaptureIgnoresBlurSetting(true);
             captureCanvas = simpleGlass.getCaptureSourceCanvas();
@@ -115,6 +119,7 @@ public final class ProfileButtonsGlass {
         headerSource = new Source(new SettingsSource(simpleGlass.factory));
 
         actionsFactory = createFactory(engine, actionsSource);
+        actionsFactory.setLiquidGlassEffectAllowed(true);
         headerFactory = createFactory(engine, headerSource);
         headerFactory.setLiquidGlassEffectAllowed(true);
 
@@ -262,6 +267,11 @@ public final class ProfileButtonsGlass {
         @Override
         public void draw(@NonNull Canvas canvas, float left, float top, float right, float bottom) {
             final float simple = simpleSource != null ? simpleProgress : 0f;
+            if (useRefractiveCapture()) {
+                refractiveSource.draw(canvas, left, top, right, bottom);
+                drawRefractiveTint(canvas, left, top, right, bottom, simple);
+                return;
+            }
             if (simple < 1f) {
                 // the photo ignores the blur setting: the button color over the photo is a blot (white in the light theme)
                 final boolean photo = photoSource != null && canvas.isHardwareAccelerated();
@@ -289,10 +299,22 @@ public final class ProfileButtonsGlass {
 
         /* Downsampled, for the lens: the finer of the photo and the simple glass, the other one is on its grid */
 
+        private boolean useRefractiveCapture() {
+            return captureCanvas != null && ClientTheme.glassRefractionEnabled();
+        }
+
+        private void drawRefractiveTint(Canvas canvas, float left, float top, float right, float bottom, float simple) {
+            final float tint = 1f - simple;
+            final int color = androidx.core.graphics.ColorUtils.blendARGB(buttonColor, 0xFF000000, photoProgress);
+            dimPaint.setColor(Theme.multAlpha(color, tint * AndroidUtilities.lerp(0.40f, 0.48f, photoProgress)));
+            canvas.drawRect(left, top, right, bottom, dimPaint);
+        }
+
         @Nullable
         private GlassFadeBlurredDrawable.GlassFadeDownsampledSource photoDownsampled() {
-            return photoSource instanceof GlassFadeBlurredDrawable.GlassFadeDownsampledSource
-                ? (GlassFadeBlurredDrawable.GlassFadeDownsampledSource) photoSource : null;
+            final GlassSource source = useRefractiveCapture() ? refractiveSource : photoSource;
+            return source instanceof GlassFadeBlurredDrawable.GlassFadeDownsampledSource
+                ? (GlassFadeBlurredDrawable.GlassFadeDownsampledSource) source : null;
         }
 
         @Nullable
@@ -303,13 +325,21 @@ public final class ProfileButtonsGlass {
 
         @Override
         public boolean isDownsampledSourceSupported() {
-            final GlassFadeBlurredDrawable.GlassFadeDownsampledSource photo = photoDownsampled(), simple = simpleDownsampled();
+            final GlassFadeBlurredDrawable.GlassFadeDownsampledSource photo = photoDownsampled();
+            if (useRefractiveCapture()) {
+                return photo != null && photo.isDownsampledSourceSupported() && photo.getDownsample() > 1;
+            }
+            final GlassFadeBlurredDrawable.GlassFadeDownsampledSource simple = simpleDownsampled();
             return photo != null && photo.isDownsampledSourceSupported() && photo.getDownsample() > 1
                 && (simpleSource == null || simple != null && simple.isDownsampledSourceSupported());
         }
 
         private GlassFadeBlurredDrawable.GlassFadeDownsampledSource finer() {
-            final GlassFadeBlurredDrawable.GlassFadeDownsampledSource photo = photoDownsampled(), simple = simpleDownsampled();
+            final GlassFadeBlurredDrawable.GlassFadeDownsampledSource photo = photoDownsampled();
+            if (useRefractiveCapture()) {
+                return photo;
+            }
+            final GlassFadeBlurredDrawable.GlassFadeDownsampledSource simple = simpleDownsampled();
             return simple == null || photo.getDownsample() < simple.getDownsample() ? photo : simple;
         }
 
@@ -331,6 +361,16 @@ public final class ProfileButtonsGlass {
         @Override
         public void drawDownsampled(@NonNull Canvas canvas, @NonNull RectF boundsRelativeRoot, int targetDownsample, float targetOriginX, float targetOriginY) {
             final float simple = simpleSource != null ? simpleProgress : 0f;
+            if (useRefractiveCapture()) {
+                photoDownsampled().drawDownsampled(canvas, boundsRelativeRoot, targetDownsample, targetOriginX, targetOriginY);
+                canvas.save();
+                canvas.scale(1f / targetDownsample, 1f / targetDownsample);
+                canvas.translate(-targetOriginX, -targetOriginY);
+                drawRefractiveTint(canvas, boundsRelativeRoot.left, boundsRelativeRoot.top,
+                        boundsRelativeRoot.right, boundsRelativeRoot.bottom, simple);
+                canvas.restore();
+                return;
+            }
             if (simple < 1f) {
                 photoDownsampled().drawDownsampled(canvas, boundsRelativeRoot, targetDownsample, targetOriginX, targetOriginY);
                 final float fill = 1f - photoProgress;

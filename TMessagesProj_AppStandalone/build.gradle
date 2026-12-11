@@ -24,16 +24,14 @@ dependencies {
 }
 
 android {
-    compileSdkVersion 36
+    compileSdk 36
     buildToolsVersion '36.0.0'
 
     defaultConfig.applicationId = APP_PACKAGE
 
 
-    lintOptions {
-        disable 'MissingTranslation'
-        disable 'ExtraTranslation'
-        disable 'BlockedPrivateApi'
+    lint {
+        disable += ['MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi']
     }
 
     compileOptions {
@@ -65,7 +63,7 @@ android {
         }
     }
 
-    packagingOptions {
+    packaging {
         jniLibs {
             useLegacyPackaging = true
         }
@@ -103,7 +101,7 @@ android {
         manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
     }
 
-    flavorDimensions "minApi"
+    flavorDimensions = ["minApi"]
 
     productFlavors {
         afat {
@@ -111,19 +109,12 @@ android {
                 // abiFilters() takes varargs, not a list
                 abiFilters(*rootProject.ext.liteAbi)
             }
-            ext {
-                abiVersionCode = 9
-            }
-            if (rootProject.ext.liteBuild) {
-                // NOTE: no applicationIdSuffix here on purpose. The Google Services
-                // plugin requires every applicationId to be registered in the
-                // google-services.json of the project, and "app.linkigram.messenger.lite"
-                // is not registered there. A suffix would break
-                // :processAfatStandaloneGoogleServices with
-                // "No matching client found for package name".
-                // Release 1.0 ships without the "-lite" suffix: the version in
-                // Android settings should read plain "1.0".
-            }
+            // NOTE: no applicationIdSuffix here on purpose. The Google Services
+            // plugin requires every applicationId to be registered in the
+            // google-services.json of the project, and "app.linkigram.messenger.lite"
+            // is not registered there. A suffix would break
+            // :processAfatStandaloneGoogleServices with
+            // "No matching client found for package name".
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
             }
@@ -132,23 +123,9 @@ android {
 
     defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE)
 
-    applicationVariants.all { variant ->
-        variant.outputs.all { output ->
-            outputFileName = "app.apk"
-            output.versionCodeOverride = defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode
-        }
-    }
-
-    variantFilter { variant ->
-        def names = variant.flavors*.name
-        if (variant.buildType.name != "release" && !names.contains("afat")) {
-            setIgnore(true)
-        }
-    }
-
     defaultConfig {
-        minSdkVersion 24
-        targetSdkVersion 36
+        minSdk 24
+        targetSdk 36
         versionName APP_VERSION_NAME
         ndkVersion "27.2.12479018"
 
@@ -162,7 +139,7 @@ android {
             cmake {
                 version '3.22.1'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
-                targets 'tmessages.49'
+                targets 'tmessages.49', 'twidget'
             }
         }
     }
@@ -172,9 +149,14 @@ android {
     }
     namespace 'org.telegram.messenger.web'
 
-    lintOptions {
-        checkReleaseBuilds false
+    lint {
+        checkReleaseBuilds = false
     }
+}
+
+// Version code digit by flavor and the variant filter are in TelegramBuildAppPlugin.
+telegramApp {
+    apkName = "app.apk"
 }
 
 // Same rule as in TMessagesProj/build.gradle: google-services.json only knows the

@@ -96,6 +96,9 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.LF_Labels, "Show labels and details");
         labels.put(R.string.LF_Menu, "Side menu settings");
         labels.put(R.string.LX_Title, "Chat tools");
+        labels.put(R.string.LinkiAboutBuild, "Build");
+        labels.put(R.string.LinkiAboutChannel, "Release channel · @serostgram");
+        labels.put(R.string.LinkiAboutTitle, "About");
         labels.put(R.string.LinkiAllowProtectedScreenshots, "Allow screenshots in protected chats");
         labels.put(R.string.LinkiDoubleTapIncoming, "Double tap incoming messages");
         labels.put(R.string.LinkiDoubleTapOutgoing, "Double tap outgoing messages");
@@ -178,6 +181,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_CAM_RoundCamera, "Camera for video messages");
         labels.put(R.string.NM_CAM_RoundVideoBitrate, "Round video bitrate");
         labels.put(R.string.NM_CAM_RoundVideoSize, "Round video size");
+        labels.put(R.string.NM_CAM_VideoFps, "Video frame rate");
         labels.put(R.string.NM_CAM_VideoQuality, "Video quality");
         labels.put(R.string.NM_CARDS_ActiveHeader, "Active cards");
         labels.put(R.string.NM_CARDS_AutoScroll, "Auto-scroll");
@@ -227,6 +231,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_DownloadMedia, "Media Downloader");
         labels.put(R.string.NM_Drawer_Immersive, "Immersive drawer animation");
         labels.put(R.string.NM_Drawer_NavigationDrawer, "Side menu (drawer)");
+        labels.put(R.string.NM_Drawer_Reorder, "Menu item order");
         labels.put(R.string.NM_EXP_DiscussInsteadOfMute, "Discuss instead of mute on swipe");
         labels.put(R.string.NM_EXP_EdgeToEdge, "Edge-to-edge mode");
         labels.put(R.string.NM_EXP_Header_Beta, "Beta toggles");
@@ -259,6 +264,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_GhostRecording, "Hide recording status");
         labels.put(R.string.NM_GhostStories, "Hide story views");
         labels.put(R.string.NM_GhostTyping, "Hide typing status");
+        labels.put(R.string.NM_HUB_SourceCode, "Source code");
         labels.put(R.string.NM_HideActionBarStatus, "Hide status in chat header");
         labels.put(R.string.NM_HideBubbleTail, "Hide bubble tail");
         labels.put(R.string.NM_HideIncomingTyping, "Hide incoming typing");
@@ -307,7 +313,25 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_MP_ShowSeconds, "Format time with seconds");
         labels.put(R.string.NM_MSG_GifSpoilers, "Send GIFs with spoiler");
         labels.put(R.string.NM_MSG_Header_Sending, "Sending");
-        labels.put(R.string.NM_Material3, "Material 3");
+        labels.put(R.string.NM_MargyAvatarRotation, "Rotate avatar shapes");
+        labels.put(R.string.NM_MargyAvatarShape, "Avatar shape");
+        labels.put(R.string.NM_MargyAvatars, "Shaped avatars");
+        labels.put(R.string.NM_MargyEditHistory, "Edit history");
+        labels.put(R.string.NM_MargyGhostExclusions, "Excluded chats");
+        labels.put(R.string.NM_MargyInputLines, "Input lines");
+        labels.put(R.string.NM_MargyInputTextSize, "Input text size");
+        labels.put(R.string.NM_MargyInputTop, "Input on top");
+        labels.put(R.string.NM_MargyMiniPlayer, "Mini player");
+        labels.put(R.string.NM_MargyMonet, "Wallpaper colors");
+        labels.put(R.string.NM_MargyMusic, "Music screen");
+        labels.put(R.string.NM_MargyPet, "Pet");
+        labels.put(R.string.NM_MargyPetGravity, "Gravity");
+        labels.put(R.string.NM_MargyPetInChat, "Pet in chat");
+        labels.put(R.string.NM_MargyPetPhoto, "Pet photo");
+        labels.put(R.string.NM_MargyPetShake, "Pet flies on shake");
+        labels.put(R.string.NM_MargyRail, "Discord rail");
+        labels.put(R.string.NM_MargySectionChat, "Chat extras");
+        labels.put(R.string.NM_MargyStreaks, "Streak flames");
         labels.put(R.string.NM_Material_All, "Enable all Material 3 styles");
         labels.put(R.string.NM_Material_Dividers, "Section dividers");
         labels.put(R.string.NM_Material_Headers, "Separate section headers");
@@ -341,6 +365,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.NM_SaveDeletedMessages, "Save deleted messages");
         labels.put(R.string.NM_SendOriginalPhoto, "Send photos without compression");
         labels.put(R.string.NM_SettingsSectionConnection, "Connection");
+        labels.put(R.string.NM_SnowEverywhere, "Snow everywhere");
         labels.put(R.string.NM_Stickers_Header, "Stickers");
         labels.put(R.string.NM_Style_ChatHeader, "Chat header");
         labels.put(R.string.NM_Style_IOS, "iOS Design");
@@ -437,6 +462,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.SettingsNotifications, "Notifications");
         labels.put(R.string.ShareFile, "Share");
         labels.put(R.string.TelegramPremium, "Telegram Premium");
+        labels.put(R.string.UP_CheckForUpdates, "Check for updates");
         labels.put(R.string.VibrationDisabled, "Disabled");
         labels.put(R.string.XcfgTabToggle, "X-CFG tab in the bottom bar");
     }

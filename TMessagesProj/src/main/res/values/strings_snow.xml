@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="NM_SnowEverywhere">Snow on chat wallpaper</string>
+    <string name="NM_SnowEverywhere_Desc">Falling snow behind messages on the chat wallpaper</string>
+</resources>

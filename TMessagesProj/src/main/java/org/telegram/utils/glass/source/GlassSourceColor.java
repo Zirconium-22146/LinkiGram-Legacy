@@ -9,6 +9,11 @@ public final class GlassSourceColor implements GlassSource {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int color;
 
+    public GlassSourceColor() {
+        // Paint defaults to opaque black; keep the first draw consistent with getColor().
+        paint.setColor(color);
+    }
+
     public void setColor(int color) {
         if (this.color != color) {
             this.color = color;

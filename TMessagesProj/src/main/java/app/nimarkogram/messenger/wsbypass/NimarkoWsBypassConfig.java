@@ -92,9 +92,9 @@ public final class NimarkoWsBypassConfig {
     public static String mtprotoSecret = loadOrGenerateSecret();
     private static String loadOrGenerateSecret() {
         SharedPreferences p = prefs();
-        String s = p.getString("mtproto_secret", "");
-        if (MtprotoHandshake.validSecretHex(s) != null) {
-            return MtprotoHandshake.validSecretHex(s);
+        final String secret = MtprotoHandshake.validSecretHex(p.getString("mtproto_secret", ""));
+        if (!secret.isEmpty()) {
+            return secret;
         }
         String gen = MtprotoHandshake.generateSecretHex();
         p.edit().putString("mtproto_secret", gen).apply();
@@ -103,7 +103,7 @@ public final class NimarkoWsBypassConfig {
 
     public static void setMtprotoSecret(String v) {
         String norm = MtprotoHandshake.validSecretHex(v);
-        if (norm == null) {
+        if (norm.isEmpty()) {
             
             return;
         }

@@ -37,6 +37,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
     private final PlayerIcon nextIcon = PlayerIcon.fill(PlayerIcon.NEXT, 22);
     private final PlayerIcon closeIcon = PlayerIcon.stroke(PlayerIcon.CLOSE, 20);
     private MessageObject current;
+    private final android.widget.ProgressBar timeline;
 
     public PlayerBarView(Context context, Theme.ResourcesProvider resourcesProvider, Runnable onOpen, Runnable onClose) {
         super(context);
@@ -46,6 +47,11 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         setOnClickListener(v -> onOpen.run());
         setContentDescription(getString(R.string.OEPlayerOpen));
 
+        timeline = new android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        timeline.setMax(1000);
+        timeline.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(timeline, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 2, Gravity.BOTTOM, 12, 0, 12, 0));
+
         cover = new CoverImage(context, 18);
         cover.setRadius(dp(10));
         addView(cover, LayoutHelper.createFrame(36, 36, Gravity.LEFT | Gravity.CENTER_VERTICAL, 12, 0, 0, 0));
@@ -53,13 +59,13 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(LinearLayout.VERTICAL);
         titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         artistView = new TextView(context);
-        artistView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        artistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         artistView.setSingleLine(true);
         artistView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(artistView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 1, 0, 0));
@@ -107,6 +113,8 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         closeButton.setBackground(Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_CIRCLE_20DP));
         playButton.setBackground(Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_CIRCLE_20DP));
         int accent = Theme.getColor(Theme.key_inappPlayerPlayPause, resourcesProvider);
+        timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        timeline.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(theme.outlineVariant));
         playButton.setColors(accent, ColorUtils.setAlphaComponent(accent, 51), accent);
         cover.setColors(theme.primaryContainer, theme.onPrimaryContainer);
     }
@@ -141,7 +149,7 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.messagePlayingProgressDidChanged) {
-            playButton.progressChanged();
+            if (current != null) timeline.setProgress(Math.round(current.audioProgress * 1000));
         } else if (id == NotificationCenter.audioInfoLoaded) {
             MessageObject mo = current;
             if (mo != null && PlayerArt.isPlaying(mo)) {
@@ -167,6 +175,8 @@ public class PlayerBarView extends FrameLayout implements NotificationCenter.Not
         artistView.setText(mo.getMusicAuthor());
         cover.setMessage(mo);
         playButton.setMessage(mo);
+        timeline.setProgress(Math.round(mo.audioProgress * 1000));
+        this.setContentDescription(getString(R.string.OEPlayerOpen) + " · " + mo.getMusicTitle() + " · " + mo.getMusicAuthor());
         boolean paused = MediaController.getInstance().isMessagePaused();
         playButton.setPlaying(!paused, isAttachedToWindow());
         playButton.setContentDescription(getString(paused ? R.string.AccActionPlay : R.string.AccActionPause));
