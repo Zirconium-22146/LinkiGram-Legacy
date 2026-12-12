@@ -87,6 +87,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     private static final int ID_BOTTOM_TABS = 42;
     private static final int ID_CHAT_EXTRAS = 43;
     private static final int ID_YOU_CUSTOMIZE = 44;
+    private static final int ID_FORCE_CRASH     = 45;
 
     private static final int ID_DRAWER_MENU   = 2002;
 
@@ -232,6 +233,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 R.string.NM_HUB_Restart, R.string.NM_HUB_Card_Restart, "restart app reboot"));
         items.add(card(ID_UPDATES, IconBackgroundColors.BLUE, R.drawable.msg_info_solar,
                 R.string.UP_CheckForUpdates, R.string.NM_HUB_Card_Updates, "updates auto update backup"));
+        // Full-width danger row: a deliberate crash for testing the crash log and recovery.
+        items.add(card(ID_FORCE_CRASH, IconBackgroundColors.RED, R.drawable.linkigram_crash_power,
+                R.string.NM_DBG_ForceCrash, 0, "force crash test exception падение краш ошибка"));
         return items;
     }
 
@@ -371,15 +375,17 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         row.setBackground(rounded(context, AndroidUtilities.dp(16), cardColor()));
         row.setOnClickListener(v -> handleItemClick(def.id));
 
+        final boolean danger = def.colors == IconBackgroundColors.RED;
         ImageView icon = new ImageView(context);
         icon.setImageResource(def.icon);
         icon.setColorFilter(new android.graphics.PorterDuffColorFilter(
-                Theme.getColor(Theme.key_windowBackgroundWhiteBlueText), android.graphics.PorterDuff.Mode.SRC_IN));
+                danger ? 0xFFE5484D : Theme.getColor(Theme.key_windowBackgroundWhiteBlueText),
+                android.graphics.PorterDuff.Mode.SRC_IN));
         row.addView(icon, LayoutHelper.createLinear(22, 22, Gravity.CENTER_VERTICAL));
 
         TextView title = new TextView(context);
         title.setText(LocaleController.getString(def.title));
-        title.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        title.setTextColor(danger ? 0xFFE5484D : Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         title.setTypeface(AndroidUtilities.getTypeface("fonts/rmedium.ttf"));
         row.addView(title, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, Gravity.CENTER_VERTICAL, 12, 0, 0, 0));
@@ -598,6 +604,19 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         return LocaleController.getString(R.string.NimarkoGramSettings);
     }
 
+    /** A deliberate crash, behind a confirmation: it exists to test the crash log and recovery. */
+    private void confirmForceCrash() {
+        final org.telegram.ui.ActionBar.AlertDialog.Builder builder =
+                new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity());
+        builder.setTitle(LocaleController.getString(R.string.NM_DBG_ForceCrash));
+        builder.setMessage(LocaleController.getString(R.string.NM_DBG_ForceCrash_Desc));
+        builder.setPositiveButton(LocaleController.getString(R.string.Continue), (dialog, which) -> {
+            throw new RuntimeException("LinkiGram: force-crash button");
+        });
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
     private void handleItemClick(int id) {
         switch (id) {
             case ID_AI:
@@ -620,6 +639,9 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 break;
             case ID_ABOUT:
                 presentFragment(new LinkiAboutActivity());
+                break;
+            case ID_FORCE_CRASH:
+                confirmForceCrash();
                 break;
             case ID_DRAWER_MENU:
                 presentFragment(new DrawerPreferencesActivity());
