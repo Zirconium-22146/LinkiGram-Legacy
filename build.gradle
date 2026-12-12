@@ -21,7 +21,11 @@ ext.buildConfigString = { String value ->
 // Controlled either by the `lite` project property (gradle.properties / -Plite)
 // or the LITE_BUILD environment variable used by CI.
 ext.liteBuild = project.hasProperty('lite') || 'true'.equalsIgnoreCase(System.getenv('LITE_BUILD'))
-ext.liteAbi = rootProject.ext.liteBuild ? ['armeabi-v7a', 'arm64-v8a'] : (project.hasProperty('ngArm64Only') ? ['arm64-v8a'] : ['arm64-v8a', 'armeabi-v7a'])
+// One ABI per APK. The second set of native libraries plus its own Python runtime is
+// ~41 MB inside the zip, and a fat APK makes every install and update copy a payload
+// the phone never loads. The lite build ships arm64-v8a only; 32-bit phones are not
+// supported by it (the full build still carries both).
+ext.liteAbi = (rootProject.ext.liteBuild || project.hasProperty('ngArm64Only')) ? ['arm64-v8a'] : ['arm64-v8a', 'armeabi-v7a']
 
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 buildscript {
@@ -32,12 +36,12 @@ buildscript {
         maven { url 'https://chaquo.com/maven' }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.2'
+        classpath 'com.android.tools.build:gradle:9.5.2'
         classpath 'com.google.gms:google-services:4.5.0'
-        classpath 'com.huawei.agconnect:agcp:1.9.1.301'
+        classpath 'com.huawei.agconnect:agcp:1.9.6.301'
         classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.8'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0"
-        classpath 'com.chaquo.python:gradle:17.0.0'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"
+        classpath 'com.chaquo.python:gradle:17.2.0'
     }
 }
 repositories {
@@ -71,25 +75,6 @@ subprojects {
         android {
             androidResources {
                 ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!optional:!licences:!*stmary*:!*eufb*'
-            }
-        }
-    }
-
-    if (project.projectDir.absolutePath.contains('/TMessagesProj_Modules/media/')) {
-        project.plugins.withId('com.android.library') {
-            project.android {
-                if (namespace == null) {
-                    def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
-
-                    if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
-
-                        if (manifestPackage) {
-                            namespace manifestPackage
-                        }
-                    }
-                }
             }
         }
     }

@@ -560,9 +560,9 @@ public class Client {
         StringBuilder full = new StringBuilder();
         boolean reasoningReported = false;
         BufferedSource source = body.source();
-        while (!source.exhausted()) {
-            String line = source.readUtf8LineStrict();
-            if (line == null || !line.startsWith("data:")) {
+        String line;
+        while ((line = source.readUtf8Line()) != null) {
+            if (!line.startsWith("data:")) {
                 continue;
             }
             String data = line.substring(5).trim();
@@ -582,7 +582,6 @@ public class Client {
                     notifyThinking(callback);
                 }
                 notifyReasoning(callback, delta[1]);
-                continue;
             }
             String visible = filter.filter(delta[0]);
             if (filter.consumeReasoningSignal() && !reasoningReported) {
@@ -614,19 +613,26 @@ public class Client {
             throws Exception {
         JSONObject parsed = new JSONObject(body.string());
         JSONArray choices = parsed.optJSONArray("choices");
-        String content = null;
-        if (choices != null && choices.length() > 0) {
-            JSONObject message = choices.getJSONObject(0).optJSONObject("message");
-            if (message != null) {
-                content = text(message, "content");
-            }
-        }
+        JSONObject message = choices == null || choices.length() == 0 ? null
+                : choices.getJSONObject(0).optJSONObject("message");
+        String content = text(message, "content");
         if (content == null) {
             notifyError(requestId, callback, 0, "empty response");
             return;
         }
         ReasoningFilter filter = new ReasoningFilter();
         String visible = filter.filter(content) + filter.flush();
+        String reasoning = reasoningOf(message);
+        String thought = filter.consumeReasoning();
+        if (reasoning != null || thought != null) {
+            notifyThinking(callback);
+            if (reasoning != null) {
+                notifyReasoning(callback, reasoning);
+            }
+            if (thought != null) {
+                notifyReasoning(callback, thought);
+            }
+        }
         notifyResponse(requestId, callback, visible);
     }
 
@@ -649,14 +655,8 @@ public class Client {
                 return null;
             }
             String content = text(delta, "content");
-            if (!TextUtils.isEmpty(content)) {
-                return new String[]{content, null};
-            }
             String reasoning = reasoningOf(delta);
-            if (reasoning != null) {
-                return new String[]{null, reasoning};
-            }
-            return null;
+            return content == null && reasoning == null ? null : new String[]{content, reasoning};
         } catch (Exception e) {
             return null;
         }

@@ -3,6 +3,9 @@ package app.exteraless.player;
 import android.text.TextUtils;
 import android.util.Base64;
 import android.util.LruCache;
+import android.util.AtomicFile;
+
+import app.nimarkogram.messenger.NimarkoConfig;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -18,6 +21,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
@@ -28,6 +32,10 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,6 +47,7 @@ public final class OnlineLyrics {
     public static final int NOT_FOUND = 1;
     public static final int ERROR = 2;
     public static final int PARTIAL = 3;
+    public static final int DISABLED = 4;
     static final long REQUEST_TIMEOUT_MS = 60000;
 
     public interface Callback {
@@ -73,6 +82,14 @@ public final class OnlineLyrics {
         }
 
         public String key() {
+            return legacyKey() + "\u0001" + keyPart(originalTitle) + "\u0001" + keyPart(album);
+        }
+
+        private static String keyPart(String value) {
+            return value == null ? "" : value.toLowerCase(Locale.ROOT);
+        }
+
+        public String legacyKey() {
             return (artist == null ? "" : artist.toLowerCase(Locale.ROOT)) + "\u0001" + (title == null ? "" : title.toLowerCase(Locale.ROOT)) + "\u0001" + duration;
         }
 
@@ -89,6 +106,7 @@ public final class OnlineLyrics {
         }
     }
 
+    private static final String LIRIQO = "https://api.liriqo-alfarrizi.my.id/v1/lyrics";
     private static final String LRCLIB = "https://lrclib.net/api/";
     private static final String LRCMUX = "https://api.lrcmux.dev/get";
     private static final String NETEASE = "https://music.163.com/api/";
@@ -96,50 +114,77 @@ public final class OnlineLyrics {
     private static final String QQ_LYRIC = "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg";
     private static final String KUGOU_SEARCH = "https://krcs.kugou.com/search";
     private static final String KUGOU_DOWNLOAD = "https://lyrics.kugou.com/download";
+    private static final String LRC_RED_SEARCH = "https://lrc.red/search.json?q=";
+    private static final String LRC_RED_TRACK = "https://lrc.red/s/";
+    private static final String BINIMUM = "https://lyrics-api.binimum.org/getLyrics";
+    private static final String UNISON = "https://unison.betterlyrics.org/lyrics";
+    private static final String BETTER_LYRICS = "https://api.betterlyrics.org/getLyrics";
     private static final String LRCLIB_NAME = "LRCLIB";
     private static final String LRCMUX_NAME = "lrcmux";
     private static final String NETEASE_NAME = "NetEase";
     private static final String QQ_NAME = "QQ Music";
     private static final String KUGOU_NAME = "Kugou";
+    private static final String LRC_RED_NAME = "LRC.RED";
+    private static final String BINIMUM_NAME = "Binimum";
+    private static final String UNISON_NAME = "Unison";
+    private static final String BETTER_LYRICS_NAME = "BetterLyrics";
     private static final String BROWSER_UA = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
-    private static final int CACHE_VERSION = 11;
+    /** lrc.red asks clients to identify themselves, so the newer providers do not use the exteraless UA. */
+    private static final String LINKIGRAM_UA = "LinkiGram/" + BuildVars.BUILD_VERSION_STRING + " (+https://github.com/linkigram/LinkiGram)";
+    private static final int CACHE_VERSION = 13;
     private static final int MAX_DURATION_DIFF = 3;
     private static final int MAX_FALLBACK_DURATION_DIFF = 5;
-    private static final int ALIGN_WINDOW = 4;
-    private static final float MIN_ALIGNED = 0.9f;
     private static final Pattern NOT_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
     private static final Pattern AUDIO_EXT = Pattern.compile("\\.(mp3|m4a|flac|ogg|oga|opus|wav|aac|alac|wma)$", Pattern.CASE_INSENSITIVE);
     private static final Pattern DECORATION = Pattern.compile("\\s*[(\\[][^)\\]]*(official|lyric|video|audio|visualizer|remaster|hq|hd)[^)\\]]*[)\\]]", Pattern.CASE_INSENSITIVE);
     private static final DispatchQueue queue = new DispatchQueue("lyrics");
-    private static final ExecutorService coordinators = Executors.newCachedThreadPool();
+    private static final ExecutorService coordinators = Executors.newFixedThreadPool(3);
     private static final long CACHE_TTL_MS = 15 * 60 * 1000L;
-    private static final LruCache<String, ArrayList<Lyrics>> memory = new LruCache<>(24);
-    private static final LruCache<String, Long> memoryTime = new LruCache<>(24);
+    private static final long PARTIAL_TTL_MS = 2 * 60 * 1000L;
+    private static final long MISS_TTL_MS = 60 * 1000L;
+    private static final long MAX_TIMING_MS = 6 * 60 * 60 * 1000L;
+    private static final int MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+    private static final LruCache<String, CacheEntry> memory = new LruCache<>(24);
+    private static final ConcurrentHashMap<String, Batch> activeBatches = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Long> retryAfter = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, java.util.concurrent.Semaphore> hostSlots = new ConcurrentHashMap<>();
 
-    private static ArrayList<Lyrics> freshMemory(String key) {
-        Long saved = memoryTime.get(key);
-        long age = saved == null ? CACHE_TTL_MS : android.os.SystemClock.elapsedRealtime() - saved;
-        if (age < 0 || age >= CACHE_TTL_MS) {
-            memory.remove(key); memoryTime.remove(key);
-            return null;
+    private static final class CacheEntry {
+        final ArrayList<Lyrics> sources;
+        final long savedAt;
+        final int status;
+
+        CacheEntry(ArrayList<Lyrics> sources, int status, long savedAt) {
+            this.sources = sources;
+            this.status = status;
+            this.savedAt = savedAt;
         }
-        return memory.get(key);
+
+        boolean fresh() {
+            long age = System.currentTimeMillis() - savedAt;
+            long ttl = status == NOT_FOUND ? MISS_TTL_MS : status == PARTIAL ? PARTIAL_TTL_MS : CACHE_TTL_MS;
+            return age >= 0 && age < ttl;
+        }
     }
 
-    private static void rememberMemory(String key, ArrayList<Lyrics> sources) {
-        memory.put(key, sources);
-        memoryTime.put(key, android.os.SystemClock.elapsedRealtime());
+    private static CacheEntry freshMemory(String key) {
+        CacheEntry entry = memory.get(key);
+        return entry != null && entry.fresh() ? entry : null;
     }
-    private static final java.util.concurrent.ConcurrentHashMap<String, LyricsDeadline> activeBatches = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.Set<String> refreshing = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static final HashSet<String> missing = new HashSet<>();
+
+    private static final class Batch {
+        final LyricsDeadline deadline = new LyricsDeadline(REQUEST_TIMEOUT_MS / 1000);
+        final ArrayList<Callback> callbacks = new ArrayList<>();
+        ArrayList<Lyrics> latest;
+    }
 
     public static void clearSourceCache() {
+        cancelAll();
+        memory.evictAll();
         queue.postRunnable(() -> {
             File dir = new File(ApplicationLoader.applicationContext.getCacheDir(), "lrclib");
             File[] files = dir.listFiles();
             if (files != null) for (File file : files) if (file.isFile()) file.delete();
-            AndroidUtilities.runOnUIThread(() -> { memory.evictAll(); memoryTime.evictAll(); missing.clear(); });
         });
     }
 
@@ -162,222 +207,193 @@ public final class OnlineLyrics {
         return out.isEmpty() ? s : out;
     }
 
-    public static ArrayList<Lyrics> cached(Query query) {
-        return freshMemory(query.key());
-    }
-
     public static boolean knownMissing(Query query) {
-        return missing.contains(query.key());
+        CacheEntry entry = freshMemory(query.key());
+        return entry != null && entry.status == NOT_FOUND;
     }
 
     public static void loadCached(Query query, Callback callback) {
         String key = query.key();
-        ArrayList<Lyrics> hit = freshMemory(key);
+        CacheEntry hit = freshMemory(key);
         if (hit != null) {
-            callback.onResult(hit, OK);
+            callback.onResult(hit.sources, hit.status);
             return;
         }
         queue.postRunnable(() -> {
-            ArrayList<Lyrics> disk = readDisk(key);
+            CacheEntry disk = readDisk(key);
             AndroidUtilities.runOnUIThread(() -> {
-                if (disk != null) {
-                    rememberMemory(key, disk);
-                }
-                callback.onResult(disk, disk != null ? OK : NOT_FOUND);
+                CacheEntry entry = freshMemory(key);
+                if (entry == null) entry = disk;
+                callback.onResult(entry == null ? null : entry.sources, entry == null ? NOT_FOUND : entry.status);
             });
         });
     }
 
     public static void refresh(Query query, Callback callback) {
-        String key = query.key();
-        if (!refreshing.add(key)) return;
-        LyricsDeadline previous = activeBatches.get(key);
-        if (previous != null) previous.cancelAsync();
-        memory.remove(key);
-        missing.remove(key);
-        queue.postRunnable(() -> {
-            File file = cacheFile(key);
-            if (file != null && file.exists()) file.delete();
-            AndroidUtilities.runOnUIThread(() -> fetchUncached(query, callback));
-        });
+        startBatch(query, callback);
+    }
+
+    public static void fetch(Query query, Callback callback) {
+        startBatch(query, callback);
     }
 
     public static void cancel(String key) {
         if (key == null) return;
-        LyricsDeadline batch = activeBatches.get(key);
-        if (batch != null) batch.cancelAsync();
-        refreshing.remove(key);
+        Batch batch = activeBatches.remove(key);
+        if (batch != null) batch.deadline.cancelAsync();
     }
 
-    private static void fetchUncached(Query query, Callback callback) {
-        coordinators.execute(() -> {
-            FetchOutcome outcome = fetchAllSources(query, callback);
-            if (outcome.sources != null && !outcome.networkFailed) writeDisk(query.key(), outcome.sources);
-            AndroidUtilities.runOnUIThread(() -> {
-                if (outcome.sources != null && !outcome.networkFailed) rememberMemory(query.key(), outcome.sources);
-                refreshing.remove(query.key());
-                callback.onResult(outcome.sources, outcome.sources != null ? (outcome.networkFailed ? PARTIAL : OK) : outcome.networkFailed ? ERROR : NOT_FOUND);
-            });
-        });
+    public static void cancelAll() {
+        for (String key : activeBatches.keySet()) cancel(key);
     }
 
-    public static void fetch(Query query, Callback callback) {
-        String key = query.key();
-        ArrayList<Lyrics> hit = freshMemory(key);
-        if (hit != null) {
-            callback.onResult(hit, OK);
+    // Registration, incremental delivery and final cache commits run on the UI thread.
+    private static void startBatch(Query query, Callback callback) {
+        if (!NimarkoConfig.lrclibAllowed()) {
+            callback.onResult(null, DISABLED);
             return;
         }
+        if (!query.valid()) {
+            callback.onResult(null, NOT_FOUND);
+            return;
+        }
+        String key = query.key();
+        Batch existing = activeBatches.get(key);
+        if (existing != null && existing.deadline.active) {
+            existing.callbacks.add(callback);
+            if (existing.latest != null) callback.onResult(existing.latest, OK);
+            return;
+        }
+        Batch batch = new Batch();
+        batch.callbacks.add(callback);
+        activeBatches.put(key, batch);
         coordinators.execute(() -> {
-            ArrayList<Lyrics> result = readDisk(key);
-            int status = OK;
-            boolean cacheable = true;
-            if (result == null) {
-                FetchOutcome outcome = fetchAllSources(query, callback);
-                result = outcome.sources;
-                cacheable = !outcome.networkFailed;
-                if (result != null && outcome.networkFailed) status = PARTIAL;
-                if (result == null) {
-                    status = outcome.networkFailed ? ERROR : NOT_FOUND;
-                } else if (cacheable) {
-                    writeDisk(key, result);
-                }
-            }
-            final boolean saveMemory = cacheable;
-            final ArrayList<Lyrics> sources = result;
-            final int finalStatus = status;
+            CacheEntry result = fetchAllSources(query, batch);
             AndroidUtilities.runOnUIThread(() -> {
-                if (sources != null) {
-                    if (saveMemory) rememberMemory(key, sources);
-                    missing.remove(key);
-                } else if (finalStatus == NOT_FOUND) {
-                    missing.add(key);
+                if (!activeBatches.remove(key, batch) || !NimarkoConfig.lrclibAllowed()) return;
+                ArrayList<Lyrics> cacheable = result.sources == null ? null : new ArrayList<>(result.sources);
+                if (cacheable != null) cacheable.removeIf(lyrics -> !lyrics.cacheable);
+                if (result.status == NOT_FOUND || (cacheable != null && !cacheable.isEmpty())) {
+                    int status = cacheable != null && cacheable.size() != result.sources.size() ? PARTIAL : result.status;
+                    CacheEntry entry = new CacheEntry(cacheable, status, result.savedAt);
+                    memory.put(key, entry);
+                    queue.postRunnable(() -> writeDisk(key, entry));
                 }
-                callback.onResult(sources, finalStatus);
+                for (Callback observer : batch.callbacks) observer.onResult(result.sources, result.status);
             });
         });
     }
 
-    private static final class FetchOutcome {
-        final ArrayList<Lyrics> sources;
-        final boolean networkFailed;
+    private static final class Provider {
+        final String name;
+        final Callable<ArrayList<Lyrics>> request;
 
-        FetchOutcome(ArrayList<Lyrics> sources, boolean networkFailed) {
-            this.sources = sources;
-            this.networkFailed = networkFailed;
+        Provider(String name, Callable<Found> request) {
+            this.name = name;
+            this.request = () -> {
+                Found found = request.call();
+                ArrayList<Lyrics> result = new ArrayList<>();
+                if (found != null) result.add(found.lyrics);
+                return result;
+            };
+        }
+
+        Provider(String name, Callable<ArrayList<Lyrics>> request, boolean multiple) {
+            this.name = name;
+            this.request = request;
         }
     }
 
-    private static FetchOutcome fetchAllSources(Query query, Callback callback) {
-        ArrayList<Lyrics> list = new ArrayList<>();
-        AtomicInteger failures = new AtomicInteger(0);
-        CountDownLatch latch = new CountDownLatch(9);
-        LyricsDeadline deadline = new LyricsDeadline(REQUEST_TIMEOUT_MS / 1000);
-        String batchKey = query.key();
-        activeBatches.put(batchKey, deadline);
-        ArrayList<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
-        tasks.add(collectProvider(() -> requestLrclib(query), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestLrcmux(query, null), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestLrcmux(query, "deezer"), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestLrcmux(query, "kugou"), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestLrcmux(query, "ytmusic"), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestLrcmux(query, "musixmatch"), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestNetease(query), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestQq(query), list, failures, latch, callback, deadline));
-        tasks.add(collectProvider(() -> requestKugou(query), list, failures, latch, callback, deadline));
-        for (java.util.concurrent.Future<?> task : tasks) deadline.add(task);
-        boolean completed = false;
-        try {
-            long until = android.os.SystemClock.elapsedRealtime() + REQUEST_TIMEOUT_MS;
-            while (deadline.active && latch.getCount() > 0 && android.os.SystemClock.elapsedRealtime() < until) {
-                latch.await(200, java.util.concurrent.TimeUnit.MILLISECONDS);
-            }
-            completed = deadline.active && latch.getCount() == 0;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } finally {
-            deadline.close();
-            activeBatches.remove(batchKey, deadline);
+    private static CacheEntry fetchAllSources(Query query, Batch batch) {
+        ArrayList<Lyrics> results = new ArrayList<>();
+        AtomicInteger failures = new AtomicInteger();
+        boolean completed = runStage(query, batch, results, failures, java.util.Arrays.asList(
+                new Provider("lrclib", () -> requestLrclib(query)),
+                new Provider("liriqo", () -> requestLiriqo(query), true),
+                new Provider("lrcmux", () -> requestLrcmux(query, null)),
+                new Provider("netease", () -> requestNetease(query)),
+                new Provider("qq", () -> requestQq(query))
+        ));
+        if (completed) {
+            completed = runStage(query, batch, results, failures, java.util.Arrays.asList(
+                    new Provider("kugou", () -> requestKugou(query)),
+                    new Provider("lrcmux", () -> requestLrcmuxAlternatives(query, results), true),
+                    new Provider("lrc.red", () -> {
+                        Found found = requestLrcRed(query);
+                        return found != null ? found : requestBinimum(query);
+                    }),
+                    new Provider("unison", () -> requestUnison(query)),
+                    new Provider("betterlyrics", () -> requestBetterLyrics(query))
+            ));
         }
+        batch.deadline.close();
         ArrayList<Lyrics> finished;
-        synchronized (list) { finished = new ArrayList<>(list); }
-        boolean failed = !completed || failures.get() > 0;
-        if (finished.isEmpty()) {
-            return new FetchOutcome(null, failed);
-        }
-        mergePunctuation(finished);
+        synchronized (results) { finished = new ArrayList<>(results); }
         sortSources(finished);
-        return new FetchOutcome(finished, failed);
+        dedupeIdentical(finished);
+        boolean failed = !completed || failures.get() > 0 || batch.deadline.partial;
+        int status = finished.isEmpty() ? (failed ? ERROR : NOT_FOUND) : (failed ? PARTIAL : OK);
+        return new CacheEntry(finished.isEmpty() ? null : finished, status, System.currentTimeMillis());
     }
 
-    private static java.util.concurrent.Future<?> collectProvider(Callable<Found> provider, ArrayList<Lyrics> list, AtomicInteger failures, CountDownLatch latch, Callback callback, LyricsDeadline deadline) {
-        try {
-        return LyricsWorkers.submit(() -> {
-            LyricsDeadline.CURRENT.set(deadline);
+    private static boolean runStage(Query query, Batch batch, ArrayList<Lyrics> results, AtomicInteger failures, java.util.List<Provider> providers) {
+        CountDownLatch latch = new CountDownLatch(providers.size());
+        for (Provider provider : providers) {
+            if (!batch.deadline.active) return false;
             try {
-                if (!deadline.active) return;
-                Found found = provider.call();
-                if (found != null && found.lyrics != null) {
-                    ArrayList<Lyrics> snapshot;
-                    synchronized (list) {
-                        if (!deadline.active) return;
-                        for (Lyrics previous : list) {
-                            if (previous.provider != null && previous.provider.equals(found.lyrics.provider)) return;
-                        }
-                        list.add(found.lyrics);
-                        snapshot = new ArrayList<>(list);
-                    }
-                    sortSources(snapshot);
-                    AndroidUtilities.runOnUIThread(() -> { if (deadline.active) callback.onResult(snapshot, OK); });
-                }
-            } catch (Throwable e) {
+                Future<?> task = LyricsWorkers.submit(() -> collectProvider(query, batch, results, failures, latch, provider));
+                batch.deadline.add(task);
+            } catch (RejectedExecutionException error) {
                 failures.incrementAndGet();
-                FileLog.e(e);
-            } finally {
-                LyricsDeadline.CURRENT.remove();
                 latch.countDown();
             }
-        });
-        } catch (java.util.concurrent.RejectedExecutionException error) {
-            failures.incrementAndGet();
-            latch.countDown();
-            FileLog.e(error);
-            java.util.concurrent.FutureTask<Void> rejected = new java.util.concurrent.FutureTask<>(() -> null);
-            rejected.cancel(false);
-            return rejected;
+        }
+        try {
+            while (batch.deadline.active && !latch.await(100, TimeUnit.MILLISECONDS)) { }
+            return batch.deadline.active;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
         }
     }
 
-    private static void mergePunctuation(ArrayList<Lyrics> list) {
-        Lyrics timed = null;
-        Lyrics plain = null;
-        for (Lyrics l : list) {
-            if (l.provider == null) {
-                continue;
+    private static void collectProvider(Query query, Batch batch, ArrayList<Lyrics> results,
+                                        AtomicInteger failures, CountDownLatch latch, Provider provider) {
+        LyricsDeadline.CURRENT.set(batch.deadline);
+        try {
+            if (!batch.deadline.active) return;
+            ArrayList<Lyrics> found = provider.request.call();
+            if (found.isEmpty()) return;
+            synchronized (results) {
+                if (!batch.deadline.active) return;
+                results.addAll(found);
+                ArrayList<Lyrics> snapshot = new ArrayList<>(results);
+                sortSources(snapshot);
+                dedupeIdentical(snapshot);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (activeBatches.get(query.key()) != batch || !NimarkoConfig.lrclibAllowed()) return;
+                    batch.latest = snapshot;
+                    for (Callback callback : new ArrayList<>(batch.callbacks)) callback.onResult(snapshot, OK);
+                });
             }
-            if (timed == null && l.lines.stream().allMatch(line -> line.words.isEmpty()) && l.synced && !l.instrumental && l.provider.startsWith(LRCMUX_NAME)) {
-                timed = l;
+        } catch (Exception error) {
+            if (batch.deadline.active) {
+                failures.incrementAndGet();
+                String code = error instanceof HttpFailure ? ((HttpFailure) error).outcome() :
+                        error instanceof org.json.JSONException ? "invalid_json" :
+                        error instanceof java.net.SocketTimeoutException ? "timeout" : "transport";
+                FileLog.d("LinkiLyrics " + provider.name + " " + code);
             }
-            if (plain == null && !l.synced && !l.instrumental && l.provider.startsWith(LRCLIB_NAME)) {
-                plain = l;
-            }
-        }
-        if (timed != null && plain != null) {
-            Lyrics punctuated = punctuate(timed, plain);
-            if (punctuated != null) {
-                int index = list.indexOf(timed);
-                if (index >= 0) {
-                    list.set(index, punctuated);
-                }
-            }
+        } finally {
+            LyricsDeadline.CURRENT.remove();
+            latch.countDown();
         }
     }
 
     private static void sortSources(ArrayList<Lyrics> list) {
         Collections.sort(list, (a, b) -> {
-            if (a.providerTopPriority != b.providerTopPriority) return a.providerTopPriority ? -1 : 1;
-            int rankA = a.lines.stream().anyMatch(line -> !line.words.isEmpty()) ? 3 : a.instrumental ? 1 : (a.synced ? 2 : 0);
-            int rankB = b.lines.stream().anyMatch(line -> !line.words.isEmpty()) ? 3 : b.instrumental ? 1 : (b.synced ? 2 : 0);
+            int rankA = a.lines.stream().anyMatch(line -> !line.words.isEmpty()) ? 3 : a.instrumental ? -1 : (a.synced ? 2 : 0);
+            int rankB = b.lines.stream().anyMatch(line -> !line.words.isEmpty()) ? 3 : b.instrumental ? -1 : (b.synced ? 2 : 0);
             if (rankA != rankB) {
                 return rankB - rankA;
             }
@@ -402,7 +418,25 @@ public final class OnlineLyrics {
         if (p.startsWith(NETEASE_NAME)) return 2;
         if (p.startsWith(QQ_NAME)) return 3;
         if (p.startsWith(KUGOU_NAME)) return 4;
+        if (p.startsWith(LRC_RED_NAME)) return 5;
+        if (p.startsWith(BINIMUM_NAME)) return 5;
+        if (p.startsWith(UNISON_NAME)) return 6;
+        if (p.startsWith(BETTER_LYRICS_NAME)) return 7;
         return 9;
+    }
+
+    /** Binimum and LRC.RED share a backend, so identical bodies would otherwise show twice. */
+    private static void dedupeIdentical(ArrayList<Lyrics> list) {
+        HashSet<String> catalogs = new HashSet<>();
+        for (int i = 0; i < list.size(); i++) {
+            Lyrics lyrics = list.get(i);
+            if (catalogs.contains(lyrics.sourceId)) {
+                list.remove(i);
+                i--;
+            } else {
+                catalogs.add(lyrics.sourceId);
+            }
+        }
     }
 
     private static Found requestLrclib(Query q) throws Exception {
@@ -417,7 +451,8 @@ public final class OnlineLyrics {
             }
             String body = get(url.toString());
             if (body != null) {
-                Found found = fromLrclib(new JSONObject(body));
+                JSONObject candidate = new JSONObject(body);
+                Found found = lrclibScore(candidate, q) < 0 ? null : fromLrclib(candidate);
                 if (found != null) {
                     return found;
                 }
@@ -440,17 +475,20 @@ public final class OnlineLyrics {
             if (found == null) {
                 continue;
             }
-            int score = found.lyrics.synced ? 40 : 0;
-            if (q.duration > 0 && o.has("duration")) {
-                int diff = (int) Math.abs(Math.round(o.optDouble("duration", 0)) - q.duration);
-                score -= diff <= MAX_DURATION_DIFF ? diff : 20 + Math.min(diff, 60);
-            }
+            int match = lrclibScore(o, q);
+            if (match < 0) continue;
+            int score = match * 4 + (found.lyrics.synced ? 2 : found.lyrics.instrumental ? 0 : 1);
             if (score > bestScore) {
                 bestScore = score;
                 best = found;
             }
         }
         return best;
+    }
+
+    private static int lrclibScore(JSONObject candidate, Query query) {
+        return candidateScore(optString(candidate, "trackName"), optString(candidate, "artistName"),
+                candidate.optDouble("duration", 0), query);
     }
 
     private static String optString(JSONObject o, String name) {
@@ -476,75 +514,166 @@ public final class OnlineLyrics {
         return synced != null ? new Found(synced) : null;
     }
 
+    private static ArrayList<Lyrics> requestLiriqo(Query q) throws Exception {
+        if (TextUtils.isEmpty(q.artist) || q.duration <= 0) return new ArrayList<>();
+        String body = get(LIRIQO + "?title=" + enc(q.originalTitle) + "&artist=" + enc(q.artist) + "&duration=" + q.duration,
+                null, LINKIGRAM_UA);
+        return body == null ? new ArrayList<>() : parseLiriqo(new JSONObject(body), q);
+    }
+
+    private static ArrayList<Lyrics> parseLiriqo(JSONObject response, Query query) throws Exception {
+        ArrayList<Lyrics> results = new ArrayList<>();
+        if (!response.isNull("error")) throw new org.json.JSONException("LiriQo lookup error");
+        JSONArray tracks = response.optJSONArray("tracks");
+        JSONObject primary = response.optJSONObject("primary");
+        if (tracks == null && primary == null) throw new org.json.JSONException("Missing LiriQo tracks");
+        JSONObject metadata = response.optJSONObject("metadata");
+        HashSet<String> seen = new HashSet<>();
+        int count = tracks == null ? 0 : tracks.length();
+        for (int i = 0; i <= count; i++) {
+            JSONObject track = i == count ? primary : tracks.optJSONObject(i);
+            if (track == null) continue;
+            String id = optString(track, "provider");
+            if (id == null || seen.contains(id)) continue;
+            String name;
+            switch (id) {
+                case "apple_music_liriqo": name = "Apple Music"; break;
+                case "lrclib": name = "LRCLIB"; break;
+                default: continue;
+            }
+            JSONObject match = track.optJSONObject("metadata");
+            if (match == null) match = track.has("title") || track.has("artist") || track.has("duration") ? track : metadata;
+            if (match == null || match.optDouble("duration", 0) <= 0 ||
+                    candidateScore(optString(match, "title"), optString(match, "artist"), match.optDouble("duration", 0), query) < 0) {
+                continue;
+            }
+            String provider = "LiriQo · " + name;
+            JSONArray timed = track.optJSONArray("timed");
+            String granularity = track.optString("syncLevel");
+            boolean nativeWords = track.optBoolean("nativeWordTiming")
+                    && ("word".equals(granularity) || "syllable".equals(granularity) || "character".equals(granularity));
+            Lyrics lyrics = parseTimedLines(timed, !"plain".equals(granularity), nativeWords, provider);
+            if (lyrics == null) lyrics = Lyrics.plain(optString(track, "plain"), Lyrics.SOURCE_ONLINE, provider);
+            if (lyrics == null) continue;
+            lyrics.sourceId = "apple_music_liriqo".equals(id) ? "apple_music" : "lrclib";
+            lyrics.adapterProvider = id;
+            lyrics.upstreamProvider = optString(track, "upstreamProvider");
+            if (lyrics.upstreamProvider == null) lyrics.upstreamProvider = optString(track, "lyricsSource");
+            lyrics.sourceUrl = "https://github.com/AlFarrizi-Studio/LiriQo";
+            lyrics.timing = lyrics.hasWords() ? granularity : lyrics.synced ? "line" : "plain";
+            lyrics.cacheable = false;
+            seen.add(id);
+            results.add(lyrics);
+        }
+        return results;
+    }
+
+    private static ArrayList<Lyrics> requestLrcmuxAlternatives(Query query, ArrayList<Lyrics> results) throws Exception {
+        ArrayList<Lyrics> alternatives = new ArrayList<>();
+        HashSet<String> represented = new HashSet<>();
+        synchronized (results) {
+            for (Lyrics lyrics : results) represented.add(lyrics.sourceId);
+        }
+        Exception failure = null;
+        for (String id : new String[]{"deezer", "ytmusic", "kugou"}) {
+            if (represented.contains(id)) continue;
+            try {
+                Found found = requestLrcmux(query, id);
+                if (found != null) alternatives.add(found.lyrics);
+            } catch (Exception error) {
+                failure = error;
+                if (error instanceof HttpFailure && ((HttpFailure) error).code == 429) break;
+            }
+        }
+        if (failure != null) {
+            if (alternatives.isEmpty()) throw failure;
+            LyricsDeadline deadline = LyricsDeadline.CURRENT.get();
+            if (deadline != null) deadline.partial = true;
+        }
+        return alternatives;
+    }
+
     private static Found requestLrcmux(Query q, String sourceId) throws Exception {
-        StringBuilder url = new StringBuilder(LRCMUX).append("?title=").append(enc(q.title)).append("&level=word&format=json");
+        StringBuilder url = new StringBuilder(LRCMUX).append("?title=").append(enc(q.originalTitle)).append("&level=word&format=json");
         if (sourceId != null) url.append("&sources=").append(enc(sourceId));
-        if (!TextUtils.isEmpty(q.artist)) {
-            url.append("&artist=").append(enc(q.artist));
-        }
-        if (!TextUtils.isEmpty(q.album)) {
-            url.append("&album=").append(enc(q.album));
-        }
-        if (q.duration > 0) {
-            url.append("&duration=").append(q.duration);
-        }
+        if (!TextUtils.isEmpty(q.artist)) url.append("&artist=").append(enc(q.artist));
+        if (!TextUtils.isEmpty(q.album)) url.append("&album=").append(enc(q.album));
+        if (q.duration > 0) url.append("&duration=").append(q.duration);
         String body = get(url.toString());
-        if (body == null) {
-            return null;
-        }
+        if (body == null) return null;
         JSONObject o = new JSONObject(body);
         JSONObject track = o.optJSONObject("track");
         JSONObject meta = o.optJSONObject("meta");
-        if (q.duration > 0 && track != null) {
-            int duration = track.optInt("duration", 0);
-            if (duration > 0 && Math.abs(duration - q.duration) > MAX_FALLBACK_DURATION_DIFF) {
-                return null;
-            }
-        }
-        JSONObject source = meta != null ? meta.optJSONObject("source") : null;
-        String sourceName = source != null ? optString(source, "name") : null;
-        String provider = sourceName != null ? "lrcmux · " + sourceName : "lrcmux";
-        if (meta != null && meta.optBoolean("instrumental", false)) {
-            return new Found(Lyrics.instrumental(Lyrics.SOURCE_ONLINE, provider));
-        }
-        JSONArray lines = o.optJSONArray("lines");
-        if (lines == null || lines.length() == 0) {
-            return null;
-        }
-        boolean synced = meta != null && !"none".equals(meta.optString("level"));
-        ArrayList<Lyrics.Line> parsedLines = new ArrayList<>();
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < lines.length(); i++) {
-            JSONObject line = lines.optJSONObject(i);
-            if (line == null) {
+        if (track == null || meta == null) throw new org.json.JSONException("Missing lrcmux metadata");
+        if (candidateScore(optString(track, "title"), optString(track, "artist"), track.optDouble("duration", 0), q) < 0) return null;
+        JSONObject source = meta.optJSONObject("source");
+        String id = source != null ? optString(source, "id") : null;
+        if (id == null || (sourceId != null && !sourceId.equals(id))) return null;
+        String name = optString(source, "name");
+        String provider = LRCMUX_NAME + " · " + (name == null ? id : name);
+        String level = meta.optString("level");
+        Lyrics lyrics = meta.optBoolean("instrumental", false) ? Lyrics.instrumental(Lyrics.SOURCE_ONLINE, provider) :
+                parseTimedLines(o.optJSONArray("lines"), "line".equals(level) || "word".equals(level), "word".equals(level), provider);
+        if (lyrics == null) return null;
+        lyrics.sourceId = id.toLowerCase(Locale.ROOT);
+        lyrics.adapterProvider = id;
+        lyrics.sourceUrl = optString(source, "url");
+        return new Found(lyrics);
+    }
+
+    private static Lyrics parseTimedLines(JSONArray rows, boolean synced, boolean nativeWords, String provider) {
+        if (rows == null) return null;
+        ArrayList<Lyrics.Line> lines = new ArrayList<>();
+        StringBuilder plain = new StringBuilder();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            String text = row.optString("text", "");
+            if (text.trim().isEmpty() && !synced) {
+                plain.append('\n');
                 continue;
             }
-            if (synced) {
-                long start = Math.max(0, line.optLong("start", 0));
-                String lineText = line.optString("text", "");
-                ArrayList<Lyrics.Word> words = new ArrayList<>();
-                JSONArray tokens = line.optJSONArray("words");
-                int cursor = 0;
-                long previousTime = -1;
-                if (tokens != null) for (int j = 0; j < tokens.length(); j++) {
-                    JSONObject token = tokens.optJSONObject(j);
-                    if (token == null) { words.clear(); break; }
-                    String word = token.optString("text", "");
-                    long wordTime = token.optLong("start", -1);
-                    int pos = word.isEmpty() ? -1 : lineText.indexOf(word, cursor);
-                    if (pos < 0 || wordTime < 0 || wordTime < previousTime) { words.clear(); break; }
-                    words.add(new Lyrics.Word(wordTime, pos, pos + word.length()));
-                    cursor = pos + word.length();
-                    previousTime = wordTime;
+            plain.append(text).append('\n');
+            long start = row.optLong("start", -1);
+            if (!synced || start < 0 || start > MAX_TIMING_MS) continue;
+            long end = row.optLong("end", -1);
+            if (end <= start || end > MAX_TIMING_MS) end = -1;
+            ArrayList<Lyrics.Word> words = new ArrayList<>();
+            JSONArray tokens = nativeWords ? row.optJSONArray("words") : null;
+            int cursor = 0;
+            long previous = start;
+            if (tokens != null) for (int j = 0; j < tokens.length(); j++) {
+                JSONObject token = tokens.optJSONObject(j);
+                String word = token == null ? "" : token.optString("text", "");
+                long time = token == null ? -1 : token.optLong("start", -1);
+                long wordEnd = token == null ? -1 : token.optLong("end", -1);
+                int offset = word.trim().isEmpty() ? -1 : text.indexOf(word, cursor);
+                if (offset < 0 || time < previous || time > MAX_TIMING_MS || (end >= 0 && time >= end)
+                        || (wordEnd != -1 && (wordEnd <= time || wordEnd > MAX_TIMING_MS || (end >= 0 && wordEnd > end)))) {
+                    words.clear();
+                    break;
                 }
-                parsedLines.add(new Lyrics.Line(start, lineText, words));
-                text.append(String.format(Locale.US, "[%02d:%02d.%02d]", start / 60000, start / 1000 % 60, start % 1000 / 10));
+                words.add(new Lyrics.Word(time, wordEnd, offset, offset + word.length()));
+                cursor = offset + word.length();
+                previous = time;
             }
-            text.append(line.optString("text", "")).append('\n');
+            lines.add(new Lyrics.Line(start, end, text, words));
         }
-        Lyrics lyrics = synced && !parsedLines.isEmpty() ? Lyrics.synced(parsedLines, Lyrics.SOURCE_ONLINE, provider)
-                : Lyrics.parse(text.toString(), Lyrics.SOURCE_ONLINE, provider);
-        return lyrics == null ? null : new Found(lyrics);
+        return !lines.isEmpty() && lines.stream().anyMatch(line -> !line.text.trim().isEmpty())
+                ? Lyrics.synced(lines, Lyrics.SOURCE_ONLINE, provider)
+                : Lyrics.plain(plain.toString(), Lyrics.SOURCE_ONLINE, provider);
+    }
+
+    private static String artistNames(JSONArray artists) {
+        if (artists == null) return null;
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < artists.length(); i++) {
+            String name = optString(artists.optJSONObject(i), "name");
+            if (name == null) continue;
+            if (names.length() > 0) names.append(", ");
+            names.append(name);
+        }
+        return names.toString();
     }
 
     private static Found requestNetease(Query q) throws Exception {
@@ -561,21 +690,15 @@ public final class OnlineLyrics {
             return null;
         }
         JSONObject best = null;
-        int bestDiff = Integer.MAX_VALUE;
-        String titleLower = q.title.toLowerCase(Locale.ROOT);
+        int bestScore = -1;
         for (int i = 0; i < songs.length(); i++) {
             JSONObject s = songs.optJSONObject(i);
             if (s == null) {
                 continue;
             }
-            String name = optString(s, "name");
-            if (name == null || !name.toLowerCase(Locale.ROOT).contains(titleLower)) {
-                continue;
-            }
-            int duration = (int) Math.round(s.optLong("duration", 0) / 1000.0);
-            int diff = q.duration > 0 && duration > 0 ? Math.abs(duration - q.duration) : 0;
-            if (diff < bestDiff) {
-                bestDiff = diff;
+            int score = candidateScore(optString(s, "name"), artistNames(s.optJSONArray("artists")), s.optLong("duration", 0) / 1000.0, q);
+            if (score > bestScore) {
+                bestScore = score;
                 best = s;
             }
         }
@@ -615,21 +738,15 @@ public final class OnlineLyrics {
             return null;
         }
         JSONObject best = null;
-        int bestDiff = Integer.MAX_VALUE;
-        String titleLower = q.title.toLowerCase(Locale.ROOT);
+        int bestScore = -1;
         for (int i = 0; i < list.length(); i++) {
             JSONObject s = list.optJSONObject(i);
             if (s == null) {
                 continue;
             }
-            String name = optString(s, "songname");
-            if (name == null || !name.toLowerCase(Locale.ROOT).contains(titleLower)) {
-                continue;
-            }
-            int duration = s.optInt("interval", 0);
-            int diff = q.duration > 0 && duration > 0 ? Math.abs(duration - q.duration) : 0;
-            if (diff < bestDiff) {
-                bestDiff = diff;
+            int score = candidateScore(optString(s, "songname"), artistNames(s.optJSONArray("singer")), s.optInt("interval", 0), q);
+            if (score > bestScore) {
+                bestScore = score;
                 best = s;
             }
         }
@@ -652,6 +769,7 @@ public final class OnlineLyrics {
             return null;
         }
         Lyrics lyrics = Lyrics.parse(text, Lyrics.SOURCE_ONLINE, QQ_NAME);
+        if (lyrics != null) lyrics.sourceId = "qq";
         return lyrics != null ? new Found(lyrics) : null;
     }
 
@@ -667,22 +785,16 @@ public final class OnlineLyrics {
             return null;
         }
         JSONObject best = null;
-        int bestDiff = Integer.MAX_VALUE;
-        String titleLower = q.title.toLowerCase(Locale.ROOT);
+        int bestScore = -1;
         for (int i = 0; i < candidates.length(); i++) {
             JSONObject c = candidates.optJSONObject(i);
             if (c == null) {
                 continue;
             }
-            String name = optString(c, "song");
-            if (name == null || !name.toLowerCase(Locale.ROOT).contains(titleLower)) {
-                continue;
-            }
             long raw = c.optLong("duration", 0);
-            int duration = raw > 10000 ? (int) Math.round(raw / 1000.0) : (int) raw;
-            int diff = q.duration > 0 && duration > 0 ? Math.abs(duration - q.duration) : 0;
-            if (diff < bestDiff) {
-                bestDiff = diff;
+            int score = candidateScore(optString(c, "song"), optString(c, "singer"), raw > 10000 ? raw / 1000.0 : raw, q);
+            if (score > bestScore) {
+                bestScore = score;
                 best = c;
             }
         }
@@ -720,93 +832,187 @@ public final class OnlineLyrics {
         return lyrics != null ? new Found(lyrics) : null;
     }
 
-    private static String wordKey(String word) {
-        return NOT_WORD.matcher(word.toLowerCase(Locale.ROOT)).replaceAll("");
-    }
-
-    private static int firstLetter(String s) {
-        for (int i = 0; i < s.length(); i++) {
-            if (Character.isLetter(s.charAt(i))) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    private static String withCase(String token, String original) {
-        int t = firstLetter(token);
-        int o = firstLetter(original);
-        if (t < 0 || o < 0) {
-            return token;
-        }
-        boolean upper = Character.isUpperCase(original.charAt(o));
-        char c = token.charAt(t);
-        if (Character.isUpperCase(c) == upper) {
-            return token;
-        }
-        return token.substring(0, t) + (upper ? Character.toUpperCase(c) : Character.toLowerCase(c)) + token.substring(t + 1);
-    }
-
-    private static void appendWord(StringBuilder sb, String word) {
-        if (word.isEmpty()) {
-            return;
-        }
-        if (sb.length() > 0) {
-            sb.append(' ');
-        }
-        sb.append(word);
-    }
-
-    private static Lyrics punctuate(Lyrics timed, Lyrics plain) {
-        ArrayList<String> tokens = new ArrayList<>();
-        ArrayList<String> keys = new ArrayList<>();
-        for (Lyrics.Line line : plain.lines) {
-            for (String word : line.text.split("\\s+")) {
-                String key = wordKey(word);
-                if (!key.isEmpty()) {
-                    tokens.add(word);
-                    keys.add(key);
-                }
-            }
-        }
-        if (keys.isEmpty()) {
+    private static Found requestLrcRed(Query q) throws Exception {
+        if (TextUtils.isEmpty(q.title)) {
             return null;
         }
-        int pos = 0;
-        int total = 0;
-        int matched = 0;
-        ArrayList<Lyrics.Line> out = new ArrayList<>(timed.lines.size());
-        for (Lyrics.Line line : timed.lines) {
-            StringBuilder sb = new StringBuilder();
-            for (String word : line.text.split("\\s+")) {
-                String key = wordKey(word);
-                if (key.isEmpty()) {
-                    appendWord(sb, word);
-                    continue;
-                }
-                total++;
-                int hit = -1;
-                for (int j = pos, end = Math.min(pos + ALIGN_WINDOW, keys.size()); j < end; j++) {
-                    if (keys.get(j).equals(key)) {
-                        hit = j;
-                        break;
-                    }
-                }
-                if (hit < 0) {
-                    appendWord(sb, word);
-                    continue;
-                }
-                matched++;
-                appendWord(sb, withCase(tokens.get(hit), word));
-                pos = hit + 1;
-            }
-            out.add(new Lyrics.Line(line.time, sb.toString()));
-        }
-        if (total == 0 || matched < total * MIN_ALIGNED) {
+        String keyword = TextUtils.isEmpty(q.artist) ? q.title : q.artist + " " + q.title;
+        String body = get(LRC_RED_SEARCH + enc(keyword), "https://lrc.red/", LINKIGRAM_UA);
+        if (body == null) {
             return null;
         }
-        return Lyrics.synced(out, timed.source, timed.provider + " + " + LRCLIB_NAME);
+        JSONArray hits = new JSONObject(body).optJSONArray("hits");
+        if (hits == null || hits.length() == 0) {
+            return null;
+        }
+        String isrc = null;
+        int bestScore = -1;
+        for (int i = 0; i < hits.length(); i++) {
+            JSONObject hit = hits.optJSONObject(i);
+            if (hit == null) {
+                continue;
+            }
+            int score = candidateScore(optString(hit, "title"), optString(hit, "artist"), hit.optDouble("duration", 0), q);
+            if (score > bestScore) {
+                bestScore = score;
+                isrc = optString(hit, "isrc");
+            }
+        }
+        if (isrc == null) {
+            return null;
+        }
+        String ttml = get(LRC_RED_TRACK + enc(isrc) + ".ttml", "https://lrc.red/", LINKIGRAM_UA);
+        if (ttml == null) {
+            return null;
+        }
+        Lyrics lyrics = Lyrics.parse(ttml, Lyrics.SOURCE_ONLINE, LRC_RED_NAME);
+        if (lyrics != null) lyrics.sourceUrl = "https://lrc.red/";
+        return lyrics != null ? new Found(lyrics) : null;
     }
+
+    private static Found requestBinimum(Query q) throws Exception {
+        if (TextUtils.isEmpty(q.title) || TextUtils.isEmpty(q.artist)) {
+            return null;
+        }
+        String body = get(BINIMUM + "?track=" + enc(q.title) + "&artist=" + enc(q.artist),
+                "https://lyrics.binimum.org/", LINKIGRAM_UA);
+        if (body == null) {
+            return null;
+        }
+        JSONArray results = new JSONObject(body).optJSONArray("results");
+        if (results == null || results.length() == 0) {
+            return null;
+        }
+        String lyricsUrl = null;
+        int bestScore = -1;
+        for (int i = 0; i < results.length(); i++) {
+            JSONObject result = results.optJSONObject(i);
+            if (result == null) {
+                continue;
+            }
+            int score = candidateScore(optString(result, "track_name"), optString(result, "artist_name"),
+                    result.optDouble("duration", 0), q);
+            if (score > bestScore) {
+                bestScore = score;
+                lyricsUrl = optString(result, "lyricsUrl");
+            }
+        }
+        if (lyricsUrl == null) {
+            return null;
+        }
+        URL asset = new URL(lyricsUrl);
+        if (!"https".equals(asset.getProtocol()) || !"lrc.red".equalsIgnoreCase(asset.getHost())) return null;
+        String ttml = get(lyricsUrl, "https://lyrics.binimum.org/", LINKIGRAM_UA);
+        if (ttml == null) {
+            return null;
+        }
+        Lyrics lyrics = Lyrics.parse(ttml, Lyrics.SOURCE_ONLINE, BINIMUM_NAME);
+        if (lyrics != null) {
+            lyrics.sourceId = "lrc.red";
+            lyrics.sourceUrl = "https://lrc.red/";
+        }
+        return lyrics != null ? new Found(lyrics) : null;
+    }
+
+    private static Found requestUnison(Query q) throws Exception {
+        if (TextUtils.isEmpty(q.title) || TextUtils.isEmpty(q.artist)) {
+            return null;
+        }
+        StringBuilder url = new StringBuilder(UNISON).append("?song=").append(enc(q.title))
+                .append("&artist=").append(enc(q.artist));
+        if (!TextUtils.isEmpty(q.album)) {
+            url.append("&album=").append(enc(q.album));
+        }
+        String body = get(url.toString(), "https://unison.betterlyrics.org/", LINKIGRAM_UA);
+        if (body == null) {
+            return null;
+        }
+        JSONObject o = new JSONObject(body);
+        JSONObject data = o.optJSONObject("data");
+        if (!o.optBoolean("success", false) || data == null) {
+            return null;
+        }
+        if (candidateScore(optString(data, "song"), optString(data, "artist"), 0, q) < 0) {
+            return null;
+        }
+        String text = optString(data, "lyrics");
+        if (text == null) {
+            return null;
+        }
+        Lyrics lyrics = Lyrics.parse(text, Lyrics.SOURCE_ONLINE, UNISON_NAME);
+        return lyrics != null ? new Found(lyrics) : null;
+    }
+
+    private static Found requestBetterLyrics(Query q) throws Exception {
+        if (TextUtils.isEmpty(q.title)) {
+            return null;
+        }
+        StringBuilder url = new StringBuilder(BETTER_LYRICS).append("?s=").append(enc(q.title));
+        if (!TextUtils.isEmpty(q.artist)) {
+            url.append("&a=").append(enc(q.artist));
+        }
+        if (!TextUtils.isEmpty(q.album)) {
+            url.append("&al=").append(enc(q.album));
+        }
+        if (q.duration > 0) {
+            url.append("&d=").append(q.duration);
+        }
+        String body = get(url.toString(), "https://betterlyrics.org/", LINKIGRAM_UA);
+        if (body == null) {
+            return null;
+        }
+        JSONObject o = new JSONObject(body);
+        String text = optString(o, "ttml");
+        if (text == null) {
+            text = optString(o, "lyrics");
+        }
+        if (text == null) {
+            return null;
+        }
+        Lyrics lyrics = Lyrics.parse(text, Lyrics.SOURCE_ONLINE, BETTER_LYRICS_NAME);
+        return lyrics != null ? new Found(lyrics) : null;
+    }
+
+    /** Higher is a better match; negative means the candidate is a different song. */
+    private static int candidateScore(String title, String artist, double duration, Query q) {
+        String candidateTitle = normalize(stripDecorations(title));
+        String queryTitle = normalize(q.title);
+        if (candidateTitle.isEmpty() || !candidateTitle.equals(queryTitle) ||
+                !versionTags(title).equals(versionTags(q.originalTitle))) return -1;
+        if (!TextUtils.isEmpty(q.artist)) {
+            String candidateArtist = normalize(artist);
+            String queryArtist = normalize(q.artist);
+            if (queryArtist.isEmpty() || !candidateArtist.equals(queryArtist)) return -1;
+        } else if (q.duration <= 0 || duration <= 0) {
+            return -1;
+        }
+        int score = TextUtils.isEmpty(q.artist) ? 40 : 60;
+        if (q.duration > 0 && duration > 0) {
+            int diff = (int) Math.abs(Math.round(duration) - q.duration);
+            if (diff <= MAX_DURATION_DIFF) {
+                score += 30 - diff * 5;
+            } else if (diff <= MAX_FALLBACK_DURATION_DIFF) {
+                score += 5;
+            } else {
+                return -1;
+            }
+        }
+        return score;
+    }
+
+    private static HashSet<String> versionTags(String title) {
+        HashSet<String> tags = new HashSet<>();
+        String normalized = normalize(title);
+        for (String tag : new String[]{"live", "cover", "remix", "instrumental", "acoustic", "demo", "karaoke", "sped up", "slowed"}) {
+            if ((" " + normalized + " ").contains(" " + tag + " ")) tags.add(tag);
+        }
+        return tags;
+    }
+
+    private static String normalize(String value) {
+        return value == null ? "" : NOT_WORD.matcher(value.toLowerCase(Locale.ROOT)).replaceAll(" ").trim();
+    }
+
 
     private static String enc(String s) throws Exception {
         return URLEncoder.encode(s, "UTF-8").replace("+", "%20");
@@ -816,28 +1022,70 @@ public final class OnlineLyrics {
         return get(url, null, null);
     }
 
+    private static final class HttpFailure extends IOException {
+        final int code;
+
+        HttpFailure(int code) {
+            this.code = code;
+        }
+
+        String outcome() {
+            if (code == 401 || code == 403) return "access_" + code;
+            if (code == 429) return "rate_limited";
+            if (code >= 500) return "upstream_" + code;
+            return "http_" + code;
+        }
+    }
+
     private static String get(String url, String referer, String userAgent) throws Exception {
-        HttpURLConnection connection = LyricsDeadline.track((HttpURLConnection) new URL(url).openConnection());
+        URL target = new URL(url);
+        String host = target.getHost();
+        java.util.concurrent.Semaphore slots = hostSlots.computeIfAbsent(host, unused -> new java.util.concurrent.Semaphore(2));
+        if (!slots.tryAcquire(5, TimeUnit.SECONDS)) throw new java.net.SocketTimeoutException();
         try {
-            connection.setConnectTimeout(10_000);
-            connection.setReadTimeout(15_000);
-            connection.setRequestProperty("User-Agent", userAgent != null ? userAgent : "exteraless/" + BuildVars.BUILD_VERSION_STRING + " (https://github.com/exteraless/exteraless)");
-            connection.setRequestProperty("Accept", "application/json");
-            if (referer != null) {
-                connection.setRequestProperty("Referer", referer);
-            }
-            int code = connection.getResponseCode();
-            if (code == 404) {
-                return null;
-            }
-            if (code < 200 || code >= 300) {
-                throw new IllegalStateException("lyrics http " + code + " " + url);
-            }
-            try (InputStream in = connection.getInputStream()) {
-                return readAll(in);
+            if (!NimarkoConfig.lrclibAllowed() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            Long until = retryAfter.get(host);
+            if (until != null && until > android.os.SystemClock.elapsedRealtime()) throw new HttpFailure(429);
+            HttpURLConnection connection = LyricsDeadline.track((HttpURLConnection) target.openConnection());
+            try {
+                connection.setConnectTimeout(8_000);
+                connection.setReadTimeout(10_000);
+                connection.setRequestProperty("User-Agent", userAgent != null ? userAgent : LINKIGRAM_UA);
+                connection.setRequestProperty("Accept", "application/json");
+                if (referer != null) connection.setRequestProperty("Referer", referer);
+                int code = connection.getResponseCode();
+                if (code == 404) return null;
+                if (code == 429 || code == 503) {
+                    long delay = retryDelay(connection.getHeaderField("Retry-After"));
+                    if (delay > 0) retryAfter.merge(host, android.os.SystemClock.elapsedRealtime() + delay, Math::max);
+                }
+                if (code < 200 || code >= 300) throw new HttpFailure(code);
+                try (InputStream in = connection.getInputStream()) {
+                    return readAll(in);
+                }
+            } finally {
+                connection.disconnect();
+                LyricsDeadline.untrack(connection);
             }
         } finally {
-            connection.disconnect();
+            slots.release();
+        }
+    }
+
+    private static long retryDelay(String header) {
+        if (header == null) return 30_000;
+        try {
+            long seconds = Long.parseLong(header.trim());
+            return Math.min(Long.MAX_VALUE / 2000L, Math.max(0, seconds)) * 1000L;
+        } catch (NumberFormatException ignored) {
+            java.text.SimpleDateFormat format = new java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US);
+            format.setLenient(false);
+            try {
+                java.util.Date date = format.parse(header);
+                return date == null ? 30_000 : Math.max(0, date.getTime() - System.currentTimeMillis());
+            } catch (java.text.ParseException invalid) {
+                return 30_000;
+            }
         }
     }
 
@@ -846,6 +1094,7 @@ public final class OnlineLyrics {
         byte[] buf = new byte[8192];
         int n;
         while ((n = in.read(buf)) > 0) {
+            if (out.size() + n > MAX_RESPONSE_BYTES) throw new IOException("Lyrics response too large");
             out.write(buf, 0, n);
         }
         return out.toString("UTF-8");
@@ -859,83 +1108,105 @@ public final class OnlineLyrics {
         return new File(dir, Utilities.MD5(key) + ".json");
     }
 
-    private static ArrayList<Lyrics> readDisk(String key) {
+    private static CacheEntry readDisk(String key) {
         try {
-            File f = cacheFile(key);
-            if (f == null || !f.exists()) {
-                return null;
+            File file = cacheFile(key);
+            if (file == null || !file.exists()) return null;
+            try (FileInputStream in = new AtomicFile(file).openRead()) {
+                return decodeCache(new JSONObject(readAll(in)));
             }
-            JSONObject o;
-            try (FileInputStream in = new FileInputStream(f)) {
-                o = new JSONObject(readAll(in));
-            }
-            long age = System.currentTimeMillis() - o.optLong("savedAt", 0);
-            if (age < 0 || age >= CACHE_TTL_MS) return null;
-            int version = o.optInt("v", 1);
-            if (version < CACHE_VERSION) {
-                // pre-multi-source caches hold a single result and would hide other providers
-                return null;
-            }
-            JSONArray arr = o.optJSONArray("sources");
-            if (arr == null || arr.length() == 0) {
-                return null;
-            }
-            ArrayList<Lyrics> out = new ArrayList<>(arr.length());
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject e = arr.optJSONObject(i);
-                if (e == null) {
-                    continue;
-                }
-                String provider = optString(e, "provider");
-                if (provider == null) {
-                    provider = LRCLIB_NAME;
-                }
-                if (e.optBoolean("instrumental", false)) {
-                    out.add(Lyrics.instrumental(Lyrics.SOURCE_ONLINE, provider));
-                    continue;
-                }
-                Lyrics lyrics = Lyrics.parse(optString(e, "text"), Lyrics.SOURCE_ONLINE, provider);
-                if (lyrics != null) {
-                    lyrics.providerTopPriority = e.optBoolean("topPriority");
-                    lyrics.providerQuality = e.optDouble("quality", 0);
-                    lyrics.providerSyncRank = e.optInt("syncRank", -1);
-                    out.add(lyrics);
-                }
-            }
-            return out.isEmpty() ? null : out;
-        } catch (Throwable e) {
-            FileLog.e(e);
+        } catch (Exception error) {
+            FileLog.d("LinkiLyrics invalid_cache");
             return null;
         }
     }
 
-    private static void writeDisk(String key, ArrayList<Lyrics> sources) {
+    private static CacheEntry decodeCache(JSONObject data) throws Exception {
+        if (data.optInt("v") != CACHE_VERSION) return null;
+        long savedAt = data.getLong("savedAt");
+        int status = data.getInt("status");
+        if (status != OK && status != PARTIAL && status != NOT_FOUND) return null;
+        ArrayList<Lyrics> sources = status == NOT_FOUND ? null : new ArrayList<>();
+        CacheEntry entry = new CacheEntry(sources, status, savedAt);
+        if (!entry.fresh()) return null;
+        if (sources == null) return entry;
+        JSONArray records = data.getJSONArray("sources");
+        for (int i = 0; i < records.length(); i++) {
+            JSONObject record = records.getJSONObject(i);
+            String provider = record.getString("provider");
+            JSONArray rows = record.getJSONArray("lines");
+            boolean synced = record.getBoolean("synced");
+            Lyrics lyrics;
+            if (record.getBoolean("instrumental")) {
+                lyrics = Lyrics.instrumental(Lyrics.SOURCE_ONLINE, provider);
+            } else if (synced) {
+                ArrayList<Lyrics.Line> lines = new ArrayList<>();
+                for (int j = 0; j < rows.length(); j++) {
+                    JSONObject row = rows.getJSONObject(j);
+                    long start = row.getLong("start");
+                    if (start < 0 || start > MAX_TIMING_MS) continue;
+                    ArrayList<Lyrics.Word> words = new ArrayList<>();
+                    JSONArray tokens = row.getJSONArray("words");
+                    for (int k = 0; k < tokens.length(); k++) {
+                        JSONArray token = tokens.getJSONArray(k);
+                        words.add(new Lyrics.Word(token.getLong(0), token.getLong(1), token.getInt(2), token.getInt(3)));
+                    }
+                    lines.add(new Lyrics.Line(start, row.optLong("end", -1), row.getString("text"), words));
+                }
+                lyrics = lines.isEmpty() ? null : Lyrics.synced(lines, Lyrics.SOURCE_ONLINE, provider);
+            } else {
+                StringBuilder text = new StringBuilder();
+                for (int j = 0; j < rows.length(); j++) text.append(rows.getJSONObject(j).getString("text")).append('\n');
+                lyrics = Lyrics.plain(text.toString(), Lyrics.SOURCE_ONLINE, provider);
+            }
+            if (lyrics == null) continue;
+            lyrics.sourceId = record.getString("id");
+            lyrics.adapterProvider = optString(record, "adapter");
+            lyrics.upstreamProvider = optString(record, "upstream");
+            lyrics.sourceUrl = optString(record, "url");
+            lyrics.timing = optString(record, "timing");
+            sources.add(lyrics);
+        }
+        return sources.isEmpty() ? null : entry;
+    }
+
+    private static JSONObject encodeCache(CacheEntry entry) throws Exception {
+        JSONObject data = new JSONObject();
+        data.put("v", CACHE_VERSION).put("savedAt", entry.savedAt).put("status", entry.status);
+        JSONArray records = new JSONArray();
+        if (entry.sources != null) for (Lyrics lyrics : entry.sources) {
+            JSONObject record = new JSONObject();
+            record.put("provider", lyrics.provider).put("id", lyrics.sourceId).put("adapter", lyrics.adapterProvider)
+                    .put("upstream", lyrics.upstreamProvider).put("url", lyrics.sourceUrl).put("timing", lyrics.timing)
+                    .put("instrumental", lyrics.instrumental).put("synced", lyrics.synced);
+            JSONArray rows = new JSONArray();
+            for (Lyrics.Line line : lyrics.lines) {
+                JSONArray words = new JSONArray();
+                for (Lyrics.Word word : line.words) {
+                    words.put(new JSONArray().put(word.time).put(word.endTime).put(word.start).put(word.end));
+                }
+                rows.put(new JSONObject().put("start", line.time).put("end", line.endTime)
+                        .put("text", line.text).put("words", words));
+            }
+            records.put(record.put("lines", rows));
+        }
+        return data.put("sources", records);
+    }
+
+    private static void writeDisk(String key, CacheEntry entry) {
+        File file = cacheFile(key);
+        if (file == null) return;
+        AtomicFile atomic = new AtomicFile(file);
+        FileOutputStream out = null;
         try {
-            File f = cacheFile(key);
-            if (f == null) {
-                return;
-            }
-            JSONObject o = new JSONObject();
-            o.put("v", CACHE_VERSION);
-            o.put("savedAt", System.currentTimeMillis());
-            JSONArray arr = new JSONArray();
-            for (int i = 0; i < sources.size(); i++) {
-                Lyrics lyrics = sources.get(i);
-                JSONObject e = new JSONObject();
-                e.put("provider", lyrics.provider);
-                e.put("instrumental", lyrics.instrumental);
-                e.put("topPriority", lyrics.providerTopPriority);
-                e.put("quality", lyrics.providerQuality);
-                e.put("syncRank", lyrics.providerSyncRank);
-                e.put("text", lyrics.toText());
-                arr.put(e);
-            }
-            o.put("sources", arr);
-            try (FileOutputStream out = new FileOutputStream(f)) {
-                out.write(o.toString().getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (Throwable e) {
-            FileLog.e(e);
+            byte[] bytes = encodeCache(entry).toString().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > MAX_RESPONSE_BYTES) return;
+            out = atomic.startWrite();
+            out.write(bytes);
+            atomic.finishWrite(out);
+        } catch (Exception error) {
+            if (out != null) atomic.failWrite(out);
+            FileLog.d("LinkiLyrics cache_write_failed");
         }
     }
 }

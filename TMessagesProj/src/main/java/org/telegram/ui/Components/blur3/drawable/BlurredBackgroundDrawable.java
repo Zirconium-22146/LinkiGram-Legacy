@@ -240,6 +240,25 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         return source;
     }
 
+    /** Draws the captured scene in the owner's coordinates before the lens and tint. */
+    public boolean drawBackdrop(@NonNull Canvas canvas, float left, float top, float right, float bottom) {
+        final GlassSource unwrapped = getUnwrappedSource();
+        if (!(unwrapped instanceof GlassSourceRenderNode)
+                || !((GlassSourceRenderNode) unwrapped).hasRecordedScene()) {
+            return false;
+        }
+        final float x = getSourceOffsetX();
+        final float y = getSourceOffsetY();
+        canvas.save();
+        try {
+            canvas.translate(-x, -y);
+            source.draw(canvas, left + x, top + y, right + x, bottom + y);
+        } finally {
+            canvas.restore();
+        }
+        return true;
+    }
+
     public GlassSource getUnwrappedSource() {
         return unwrap(source);
     }
@@ -260,6 +279,10 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
     private float outlineWidth;
     // the drawable's own shadow, back when a theme no longer overrides it
     private float defaultShadowRadius = -1, defaultShadowDx, defaultShadowDy;
+
+    public BlurredBackgroundColorProvider getColorProvider() {
+        return colorProvider;
+    }
 
     public BlurredBackgroundDrawable setColorProvider(BlurredBackgroundColorProvider colorProvider) {
         this.colorProvider = colorProvider;
@@ -322,6 +345,11 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         }
 
         backgroundColor = colorProvider.getBackgroundColor();
+        if (liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled
+                && getGlassSettings().isBlurEnabled) {
+            // Keep the capture visible even when this device uses the frosted fallback.
+            backgroundColor = limitGlassTint(backgroundColor);
+        }
         shadowColor = colorProvider.getShadowColor();
         strokeColorTop = colorProvider.getStrokeColorTop();
         strokeColorBottom = colorProvider.getStrokeColorBottom();
@@ -769,8 +797,14 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         }
     }
 
+    private static int limitGlassTint(int color) {
+        final int limit = Theme.isCurrentThemeDark() ? 140 : 115;
+        return Color.alpha(color) > limit ? (color & 0x00FFFFFF) | (limit << 24) : color;
+    }
+
     private boolean isLiquidGlassEffectEnabled() {
-        return liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled && Build.VERSION.SDK_INT >= 33;
+        return liquidGlassEffectAllowed && getGlassSettings().isLiquidGlassEnabled
+                && app.nimarkogram.messenger.appearance.ClientTheme.glassRefractionEnabled();
     }
 
     private GlassSource pickSource() {
@@ -899,8 +933,11 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             resolvedOpaque = opaque;
 
             final Impl newImpl;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && source instanceof BlurredBackgroundDrawableViewFactory.DrawableOwner
-                    && !(unwrapped instanceof GlassSourceColor) && !(unwrapped instanceof GlassSourceBitmap)) {
+            final boolean liquidBitmap = Build.VERSION.SDK_INT >= 33
+                    && unwrapped instanceof GlassSourceBitmap && isLiquidGlassEffectEnabled();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    && (liquidBitmap || source instanceof BlurredBackgroundDrawableViewFactory.DrawableOwner
+                    && !(unwrapped instanceof GlassSourceColor) && !(unwrapped instanceof GlassSourceBitmap))) {
                 // the source records into its drawables and tells them when to record again
                 if (renderNodeImpl == null) {
                     renderNodeImpl = createRenderNodeImpl();
@@ -1191,6 +1228,25 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
         private boolean invalidated = true;
         private boolean clipToOutline = true;
         private final RectF sourceBounds = new RectF();
+        private Bitmap recordedBitmap;
+        private int recordedBitmapGeneration;
+        private final Matrix recordedBitmapMatrix = new Matrix();
+
+        private void syncBitmapSource() {
+            GlassSource unwrapped = getUnwrappedSource();
+            if (unwrapped instanceof GlassSourceBitmap) {
+                GlassSourceBitmap bitmapSource = (GlassSourceBitmap) unwrapped;
+                Bitmap bitmap = bitmapSource.getBitmap();
+                int generation = bitmap == null || bitmap.isRecycled() ? -1 : bitmap.getGenerationId();
+                if (recordedBitmap != bitmap || recordedBitmapGeneration != generation
+                        || !recordedBitmapMatrix.equals(bitmapSource.getMatrix())) {
+                    recordedBitmap = bitmap;
+                    recordedBitmapGeneration = generation;
+                    recordedBitmapMatrix.set(bitmapSource.getMatrix());
+                    invalidated = true;
+                }
+            }
+        }
 
         /** How much the lens is downsampled: as the source is. */
         private int getLensDownsample() {
@@ -1335,6 +1391,8 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
                 } else {
                     liquidGlassEffect.clearArrow();
                 }
+                // The captured image carries the material. Keep enough theme tint for
+                // foreground contrast, while leaving the backdrop visible through the lens.
                 liquidGlassEffect.update(
                     body.width(), body.height(),
                     body.left - b.left, body.top - b.top,
@@ -1342,7 +1400,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
                     thickness,
                     boundProps.liquidIntensity,
                     boundProps.liquidIndex,
-                    backgroundColor,
+                    limitGlassTint(backgroundColor),
                     originX - sL, originY - sT,
                     downsample
                 );
@@ -1361,8 +1419,8 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
             renderNodeFill.endRecording();
 
             c = renderNode.beginRecording();
-            if (Color.alpha(backgroundColor) == 255) {
-                // nothing shows through an opaque tint (the glass without blur)
+            if (liquidGlassEffect == null && Color.alpha(backgroundColor) == 255) {
+                // Only the non-refracting material can replace the recorded backdrop.
                 c.drawColor(backgroundColor);
             } else {
                 c.drawRenderNode(renderNodeFill);
@@ -1375,6 +1433,7 @@ public class BlurredBackgroundDrawable extends GlassDrawable implements Theme.Co
 
         @Override
         void draw(Canvas canvas, GlassSource source) {
+            syncBitmapSource();
             if (!renderNode.hasDisplayList() || invalidated) {
                 record();
             }

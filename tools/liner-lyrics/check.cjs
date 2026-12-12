@@ -1,7 +1,18 @@
 const fs = require('fs'), vm = require('vm'), assert = require('assert/strict');
 const context = {console, TextDecoder, TextEncoder};
 vm.createContext(context);
-vm.runInContext(fs.readFileSync(process.argv[2] || require('path').join(__dirname, '../../TMessagesProj/src/main/assets/liner-lyrics/engine.js'), 'utf8'), context);
+const bundle = process.argv[2]
+  ? fs.readFileSync(process.argv[2], 'utf8')
+  : require('esbuild').buildSync({
+      absWorkingDir: __dirname,
+      entryPoints: ['engine.js'],
+      bundle: true,
+      format: 'iife',
+      globalName: 'LinkiLinerLyrics',
+      target: 'es2020',
+      write: false,
+    }).outputFiles[0].text;
+vm.runInContext(bundle, context);
 const parse = (text,format) => context.LinkiLinerLyrics.parse(text,format,60000);
 let result = parse('[00:01.000]<00:01.000>Hello <00:01.500>world\n[00:03.000]Next','lrc');
 assert(result.synced); assert(result.lines.some(l=>l.words.length === 2));

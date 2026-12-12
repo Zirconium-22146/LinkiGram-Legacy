@@ -56,6 +56,7 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
     private PlayerColors colors;
     private ValueAnimator showAnimator;
     private MessageObject current;
+    private final android.widget.ProgressBar timeline;
     private boolean shown;
     private float showProgress;
     private float hostFactor = 1f;
@@ -90,23 +91,28 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         card.setContentDescription(getString(R.string.OEPlayerOpen));
         addView(card, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, HEIGHT_DP, Gravity.BOTTOM, 12, 0, 12, 12));
 
+        timeline = new android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal);
+        timeline.setMax(1000);
+        timeline.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addView(timeline, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 2, Gravity.BOTTOM, 27, 0, 27, 14));
+
         cover = new CoverImage(context, 22);
         cover.setRadius(dp(12));
-        card.addView(cover, LayoutHelper.createLinear(44, 44));
+        card.addView(cover, LayoutHelper.createLinear(40, 40));
 
         LinearLayout texts = new LinearLayout(context);
         texts.setOrientation(LinearLayout.VERTICAL);
         titleView = new TextView(context);
-        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         titleView.setTypeface(AndroidUtilities.bold());
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(titleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
         artistView = new TextView(context);
-        artistView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        artistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         artistView.setSingleLine(true);
         artistView.setEllipsize(TextUtils.TruncateAt.END);
-        artistView.setAlpha(0.8f);
+
         texts.addView(artistView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 2, 0, 0));
         card.addView(texts, LayoutHelper.createLinear(0, LayoutHelper.WRAP_CONTENT, 1f, 12, 0, 4, 0));
 
@@ -130,14 +136,14 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         nextButton.setImageDrawable(nextIcon);
         nextButton.setContentDescription(getString(R.string.Next));
         nextButton.setOnClickListener(v -> MediaController.getInstance().playNextMessage());
-        card.addView(nextButton, LayoutHelper.createLinear(44, 48));
+        card.addView(nextButton, LayoutHelper.createLinear(48, 48));
 
         closeButton = new ImageView(context);
         closeButton.setScaleType(ImageView.ScaleType.CENTER);
         closeButton.setImageDrawable(closeIcon);
         closeButton.setContentDescription(getString(R.string.AccDescrClosePlayer));
         closeButton.setOnClickListener(v -> MediaController.getInstance().cleanupPlayer(true, true));
-        card.addView(closeButton, LayoutHelper.createLinear(44, 48));
+        card.addView(closeButton, LayoutHelper.createLinear(48, 48));
 
         applyColors(colors);
         setVisibility(GONE);
@@ -270,7 +276,7 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
         if (id == NotificationCenter.messagePlayingProgressDidChanged) {
-            playButton.progressChanged();
+            if (current != null) timeline.setProgress(Math.round(current.audioProgress * 1000));
         } else if (id == NotificationCenter.audioInfoLoaded) {
             MessageObject mo = current;
             if (mo != null && PlayerArt.isPlaying(mo)) {
@@ -313,6 +319,8 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
         artistView.setText(mo.getMusicAuthor());
         cover.setMessage(mo);
         playButton.setMessage(mo);
+        timeline.setProgress(Math.round(mo.audioProgress * 1000));
+        card.setContentDescription(getString(R.string.OEPlayerOpen) + " · " + mo.getMusicTitle() + " · " + mo.getMusicAuthor());
         playButton.setContentDescription(getString(MediaController.getInstance().isMessagePaused() ? R.string.AccActionPlay : R.string.AccActionPause));
     }
 
@@ -345,21 +353,23 @@ public class PlayerMiniView extends FrameLayout implements NotificationCenter.No
 
     private void applyColors(PlayerColors c) {
         colors = c;
-        cardBg.setColor(c.primaryContainer);
+        cardBg.setColor(c.surfaceHigh);
+        timeline.setProgressTintList(android.content.res.ColorStateList.valueOf(c.primary));
+        timeline.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(c.outlineVariant));
         if (Build.VERSION.SDK_INT >= 28) {
             card.setOutlineSpotShadowColor(c.shadow());
             card.setOutlineAmbientShadowColor(c.shadow());
         }
         cover.setColors(c.secondaryContainer, c.onSecondaryContainer);
-        titleView.setTextColor(c.onPrimaryContainer);
-        artistView.setTextColor(c.onPrimaryContainer);
-        nextIcon.setColor(c.onPrimaryContainer);
-        closeIcon.setColor(c.onPrimaryContainer);
-        int ripple = ColorUtils.setAlphaComponent(c.onPrimaryContainer, 0x1f);
+        titleView.setTextColor(c.onSurface);
+        artistView.setTextColor(c.onSurfaceVariant);
+        nextIcon.setColor(c.onSurface);
+        closeIcon.setColor(c.onSurface);
+        int ripple = ColorUtils.setAlphaComponent(c.onSurface, 0x1f);
         nextButton.setBackground(Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_CIRCLE_20DP));
         closeButton.setBackground(Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_CIRCLE_20DP));
         playButton.setBackground(Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_CIRCLE_20DP));
-        playButton.setColors(c.onPrimaryContainer, ColorUtils.setAlphaComponent(c.onPrimaryContainer, 46), c.onPrimaryContainer);
+        playButton.setColors(c.onSurface, ColorUtils.setAlphaComponent(c.onSurface, 46), c.onSurface);
         card.setForeground(Theme.createSelectorDrawable(ripple, Theme.RIPPLE_MASK_ALL));
     }
 }

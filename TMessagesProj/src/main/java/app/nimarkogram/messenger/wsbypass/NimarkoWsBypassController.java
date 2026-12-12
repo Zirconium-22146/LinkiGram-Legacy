@@ -103,14 +103,7 @@ public final class NimarkoWsBypassController {
                 return STATE_WAITING_AUTH;
             }
             if (NimarkoWsBypassConfig.routeMode == NimarkoWsBypassConfig.ROUTE_TGWS) {
-                // The embedded core reports liveness through its own stats string.
-                try {
-                    String stats = TgWsBridge.stats();
-                    if (stats == null || stats.isEmpty()) return STATE_STARTING;
-                } catch (Throwable t) {
-                    return STATE_FAILED;
-                }
-                return STATE_RUNNING;
+                return TgWsBridge.hasReceivedTraffic() ? STATE_RUNNING : STATE_STARTING;
             }
             try {
                 WsBypassCore core = WsBypassCore.getInstance();
@@ -344,7 +337,7 @@ public final class NimarkoWsBypassController {
      *
      * @return true when the embedded core is now the active backend.
      */
-    private boolean startEmbedded(long token, int desiredPort, String secret) {
+    private boolean startEmbedded(int desiredPort, String secret) {
         if (!TgWsBridge.isAvailable()) {
             lastError = "tg-ws-linki core unavailable";
             lastStartFailed = true;
@@ -352,9 +345,7 @@ public final class NimarkoWsBypassController {
             ensureWatchdogLocked();
             return true;
         }
-        // The Rust core binds the port itself and aborts when it is taken, so make sure
-        // our own listener is gone and pick a free port if the stored one is still busy
-        // (a previous process can hold it for a while after a restart).
+        // Release the other backend before handing the loopback listener to Flowseal.
         try { WsBypassCore.getInstance().stop(); } catch (Throwable ignored) {}
         int port = pickFreePort(desiredPort);
         if (port == 0) {
@@ -364,7 +355,7 @@ public final class NimarkoWsBypassController {
             ensureWatchdogLocked();
             return true;
         }
-        int rc = TgWsBridge.start(WsBypassCore.LOCAL_PROXY_HOST, port, "", secret, false);
+        int rc = TgWsBridge.start(WsBypassCore.LOCAL_PROXY_HOST, port, secret);
         if (rc != 0) {
             lastError = "tg-ws-linki start failed rc=" + rc;
             lastStartFailed = true;
@@ -374,9 +365,12 @@ public final class NimarkoWsBypassController {
             return true;
         }
         desiredPort = port;
+        // Flowseal's MTProto link uses the padded intermediate transport.
+        String proxySecret = "";
         boolean applied;
         try {
-            applied = ProxyApplier.apply(desiredPort, true, secret, WsBypassCore.LOCAL_PROXY_HOST);
+            proxySecret = TgWsBridge.secretWithPrefix();
+            applied = ProxyApplier.apply(desiredPort, true, proxySecret, WsBypassCore.LOCAL_PROXY_HOST);
         } catch (Throwable t) {
             FileLog.e("NimarkoWsBypassController.startEmbedded proxy apply error", t);
             applied = false;
@@ -390,7 +384,7 @@ public final class NimarkoWsBypassController {
             return true;
         }
         currentPort = desiredPort;
-        currentSecret = secret;
+        currentSecret = proxySecret;
         NimarkoWsBypassConfig.setLocalPort(desiredPort);
         running = true;
         lastStartFailed = false;
@@ -402,8 +396,7 @@ public final class NimarkoWsBypassController {
 
     /**
      * Returns a port the embedded core can bind: the requested one when free, otherwise
-     * the first free port in the ephemeral range. The Rust core aborts on a taken port, so
-     * probing has to happen here.
+     * the first free port in the local range.
      */
     private static int pickFreePort(int preferred) {
         if (preferred > 0 && preferred < 65535 && isPortFree(preferred)) return preferred;
@@ -458,7 +451,7 @@ public final class NimarkoWsBypassController {
                 }
 
                 if (NimarkoWsBypassConfig.routeMode == NimarkoWsBypassConfig.ROUTE_TGWS) {
-                    if (startEmbedded(token, desiredPort, secret)) return;
+                    if (startEmbedded(desiredPort, secret)) return;
                 }
 
                 WsBypassCore core = WsBypassCore.getInstance();

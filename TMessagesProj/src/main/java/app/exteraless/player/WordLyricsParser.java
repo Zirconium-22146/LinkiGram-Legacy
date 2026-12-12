@@ -57,7 +57,7 @@ final class WordLyricsParser {
             ArrayList<Lyrics.Line> lines = new ArrayList<>();
             StringBuilder text = null;
             ArrayList<Lyrics.Word> words = null;
-            long lineTime = -1, wordTime = -1; int wordStart = -1, spanDepth = -1;
+            long lineTime = -1, lineEnd = -1, wordTime = -1, wordEnd = -1; int wordStart = -1, spanDepth = -1;
             int event;
             while ((event = xml.next()) != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
                 if (event == org.xmlpull.v1.XmlPullParser.DOCDECL) return null;
@@ -69,19 +69,25 @@ final class WordLyricsParser {
                     if ("p".equals(xml.getName())) {
                         text = new StringBuilder(); words = new ArrayList<>();
                         lineTime = time(xml.getAttributeValue(null, "begin"));
+                        lineEnd = time(xml.getAttributeValue(null, "end"));
                     } else if (text != null && "span".equals(xml.getName())) {
                         long begin = time(xml.getAttributeValue(null, "begin"));
-                        if (begin >= 0 && wordStart < 0) { wordTime = begin; wordStart = text.length(); spanDepth = xml.getDepth(); }
+                        if (begin >= 0 && wordStart < 0) {
+                            wordTime = begin;
+                            wordEnd = time(xml.getAttributeValue(null, "end"));
+                            wordStart = text.length();
+                            spanDepth = xml.getDepth();
+                        }
                     } else if (text != null && "br".equals(xml.getName())) text.append('\n');
                 } else if (event == org.xmlpull.v1.XmlPullParser.TEXT && text != null) {
                     text.append(xml.getText());
                 } else if (event == org.xmlpull.v1.XmlPullParser.END_TAG && text != null) {
                     if ("span".equals(xml.getName()) && wordStart >= 0 && xml.getDepth() == spanDepth) {
-                        if (text.length() > wordStart) words.add(new Lyrics.Word(wordTime, wordStart, text.length()));
+                        if (text.length() > wordStart) words.add(new Lyrics.Word(wordTime, wordEnd > wordTime ? wordEnd : -1, wordStart, text.length()));
                         wordStart = -1; spanDepth = -1;
                     } else if ("p".equals(xml.getName())) {
                         if (lineTime < 0 && !words.isEmpty()) lineTime = words.get(0).time;
-                        if (lineTime >= 0) lines.add(new Lyrics.Line(lineTime, text.toString(), words));
+                        if (lineTime >= 0) lines.add(new Lyrics.Line(lineTime, lineEnd > lineTime ? lineEnd : -1, text.toString(), words));
                         text = null; words = null; wordStart = -1;
                     }
                 }
@@ -103,11 +109,14 @@ final class WordLyricsParser {
                 int cursor = 0;
                 while (word.find()) {
                     int start = text.length(); text.append(word.group(1));
-                    words.add(new Lyrics.Word(Long.parseLong(word.group(2)), start, text.length()));
+                    long time = Long.parseLong(word.group(2));
+                    long duration = Long.parseLong(word.group(3));
+                    words.add(new Lyrics.Word(time, duration > 0 ? Math.addExact(time, duration) : -1, start, text.length()));
                     cursor = word.end();
                 }
                 text.append(line.group(3).substring(cursor));
-                lines.add(new Lyrics.Line(begin, text.toString(), words));
+                long duration = Long.parseLong(line.group(2));
+                lines.add(new Lyrics.Line(begin, duration > 0 ? Math.addExact(begin, duration) : -1, text.toString(), words));
             }
             lines.sort((a, b) -> Long.compare(a.time, b.time));
             return lines.isEmpty() ? null : Lyrics.synced(lines, source, provider);

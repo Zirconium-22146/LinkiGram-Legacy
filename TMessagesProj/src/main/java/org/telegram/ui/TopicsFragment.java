@@ -314,9 +314,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         iBlur3SourceColor.setColor(getThemedColor(Theme.key_windowBackgroundWhite));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             scrollableViewNoiseSuppressor = new DownscaleScrollableNoiseSuppressor();
-            iBlur3SourceGlassFrosted = new GlassSourceRenderNode(null);
-            iBlur3SourceGlass = new GlassSourceRenderNode(null);
-            iBlur3FactoryLiquidGlass = new BlurredBackgroundDrawableViewFactory(iBlur3SourceGlass);
+            iBlur3SourceGlassFrosted = new GlassSourceRenderNode(iBlur3SourceColor);
+            iBlur3SourceGlassFrosted.setUnderSource(iBlur3SourceColor);
+            iBlur3SourceGlass = new GlassSourceRenderNode(iBlur3SourceColor);
+            iBlur3SourceGlass.setUnderSource(iBlur3SourceColor);
+            iBlur3FactoryLiquidGlass = new BlurredBackgroundDrawableViewFactory(
+                    iBlur3SourceGlass, iBlur3SourceGlassFrosted, iBlur3SourceColor);
             iBlur3FactoryLiquidGlass.setLiquidGlassEffectAllowed(true);
         } else {
             scrollableViewNoiseSuppressor = null;
@@ -1279,7 +1282,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                         goingDown = firstVisibleItem > prevPosition;
                     }
 
-                    hideFloatingButton(goingDown || !canShowCreateTopic, true);
+                    if (changed) {
+                        hideFloatingButton(goingDown || !canShowCreateTopic, true);
+                    }
+                    prevPosition = firstVisibleItem;
+                    prevTop = firstViewTop;
                 }
             }
         });
@@ -1417,7 +1424,13 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
         ThemeBind.backgroundColor(searchContainer, Theme.key_windowBackgroundWhite, getResourceProvider());
 
-        actionBar.setDrawBlurBackground(contentView);
+        useTopicGlass = parentDialogsActivity == null && !inPreviewMode
+                && app.nimarkogram.messenger.appearance.ClientTheme.glassRefractionEnabled();
+        if (useTopicGlass) {
+            actionBar.setupGlass(iBlur3FactoryLiquidGlass, BlurredBackgroundProviderImpl.simpleActionBar(resourceProvider));
+        } else {
+            actionBar.setDrawBlurBackground(contentView);
+        }
 
         getMessagesStorage().loadChatInfo(chatId, true, null, true, false, 0);
 
@@ -1546,7 +1559,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         floatingButton.updateColors();
         bottomOverlayContainer.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
         actionBar.setActionModeColor(getThemedColor(Theme.key_windowBackgroundWhite));
-        if (!inPreviewMode) {
+        if (!inPreviewMode && !useTopicGlass) {
             actionBar.setBackgroundColor(getThemedColor(Theme.key_actionBarDefault));
         }
         searchContainer.setBackgroundColor(getThemedColor(Theme.key_windowBackgroundWhite));
@@ -2212,7 +2225,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         int color2 = getThemedColor(Theme.key_actionBarActionModeDefaultSelector);
         actionBar.setItemsBackgroundColor(ColorUtils.blendARGB(color1, color2, searchAnimationProgress), false);
 
-        if (!inPreviewMode) {
+        if (!inPreviewMode && !useTopicGlass) {
             actionBar.setBackgroundColor(ColorUtils.blendARGB(getThemedColor(Theme.key_actionBarDefault), getThemedColor(Theme.key_windowBackgroundWhite), searchAnimationProgress));
         }
     }
@@ -2692,9 +2705,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     private static HashSet<Long> settingsPreloaded = new HashSet<>();
 
+    private boolean retainedReadDialog;
+
     @Override
     public boolean onFragmentCreate() {
         getMessagesController().loadFullChat(chatId, 0, true);
+        retainedReadDialog = getMessagesController().retainReadDialog(-chatId);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.storiesUpdated);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.chatInfoDidLoad);
@@ -2746,6 +2762,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             getMessagesController().startShortPoll(chatLocal, classGuid, true);
         }
         super.onFragmentDestroy();
+        if (retainedReadDialog) {
+            retainedReadDialog = false;
+            getMessagesController().releaseReadDialog(-chatId);
+        }
 
         if (parentDialogsActivity != null && parentDialogsActivity.rightSlidingDialogContainer != null) {
             parentDialogsActivity.getActionBar().setSearchAvatarImageView(null);
@@ -4194,6 +4214,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     private final @NonNull BlurredBackgroundDrawableViewFactory iBlur3FactoryLiquidGlass;
 
     private IBlur3Capture iBlur3Capture;
+    private boolean useTopicGlass;
     private boolean iBlur3Invalidated;
 
     private final ArrayList<RectF> iBlur3Positions = new ArrayList<>();
@@ -4204,7 +4225,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     }
 
     private void blur3_InvalidateBlur() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || scrollableViewNoiseSuppressor == null) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || scrollableViewNoiseSuppressor == null
+                || iBlur3Capture == null || topPanelLayout == null) {
             return;
         }
 
@@ -4220,10 +4242,16 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
         iBlur3PositionActionBar.set(0, -additionalList, fragmentView.getMeasuredWidth(), actionBar.getMeasuredHeight() + additionalList + additionalSearch );
         iBlur3PositionMainTabs.set(0, mainTabTop, fragmentView.getMeasuredWidth(), mainTabBottom);
-        iBlur3PositionMainTabs.inset(0, LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0 : -dp(48));
+        iBlur3PositionMainTabs.inset(0, -dp(LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 20 : 48));
 
         scrollableViewNoiseSuppressor.setupRenderNodes(iBlur3Positions, parentDialogsActivity != null ? 2 : 1);
         scrollableViewNoiseSuppressor.invalidateResultRenderNodes(iBlur3Capture, fragmentView.getMeasuredWidth(), fragmentView.getMeasuredHeight());
+    }
+
+    void captureInDialogs(Canvas canvas, RectF position) {
+        if (iBlur3Capture != null) {
+            iBlur3Capture.capture(canvas, position);
+        }
     }
 
     @Override

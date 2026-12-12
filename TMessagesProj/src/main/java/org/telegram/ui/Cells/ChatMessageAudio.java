@@ -74,7 +74,7 @@ class ChatMessageAudio {
                     timeMore += dp(20.5f);
                 }
                 timeMore += cell.getExtraTimeX();
-                if (cell.reactionsLayoutInBubble.lastLineX + timeMore >= cell.backgroundWidth) {
+                if (!cell.isCompactTimeInName() && cell.reactionsLayoutInBubble.lastLineX + timeMore >= cell.backgroundWidth) {
                     cell.reactionsLayoutInBubble.totalHeight += dp(12);
                     cell.reactionsLayoutInBubble.positionOffsetY -= dp(12);
                 }
@@ -232,6 +232,10 @@ class ChatMessageAudio {
                 canvas.save();
             }
             canvas.translate(tx + cell.seekBarX, y);
+            cell.seekBar.setExpressiveWave(
+                    app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled(),
+                    MediaController.getInstance().isPlayingMessage(cell.currentMessageObject)
+                            && !MediaController.getInstance().isMessagePaused());
             cell.seekBar.draw(canvas);
             canvas.restore();
         }

@@ -42,6 +42,22 @@ public class AyuGhostUtils {
         return request;
     }
 
+    /**
+     * The switch as it is saved, not only as this process cached it: a value the
+     * settings screen wrote is honoured even if the field was read before the change.
+     * Ghost privacy must never depend on when a static happened to be initialised.
+     */
+    public static boolean ghostEnabled(String preferenceKey, boolean cachedValue) {
+        if (cachedValue) {
+            return true;
+        }
+        try {
+            return app.nimarkogram.messenger.NimarkoConfig.getPreferences().getBoolean(preferenceKey, false);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     public static Long getDialogId(TLRPC.InputPeer peer) {
         if (peer == null) return null;
         long dialogId;
@@ -81,6 +97,10 @@ public class AyuGhostUtils {
     }
 
     public static void markReadOnServer(int messageId, TLRPC.InputPeer peer, boolean internal) {
+        markReadOnServer(UserConfig.selectedAccount, messageId, peer, internal);
+    }
+
+    public static void markReadOnServer(int account, int messageId, TLRPC.InputPeer peer, boolean internal) {
         TLObject req;
         if (peer instanceof TLRPC.TL_inputPeerChannel) {
             TLRPC.TL_channels_readHistory request = new TLRPC.TL_channels_readHistory();
@@ -97,26 +117,26 @@ public class AyuGhostUtils {
         // Explicit bypass instead of the old global one-shot flag: with one flag per
         // process another chat's read request could consume the permission first and
         // let its own receipt through.
-        bypass(req);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        ConnectionsManager.getInstance(account).sendRequest(bypass(req), (response, error) -> {
             if (error == null) {
                 if (response instanceof TLRPC.TL_messages_affectedMessages res) {
-                    getMessagesController().processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
+                    MessagesController.getInstance(account).processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
                 }
                 if (internal) FileLog.d("GhostMode: Read-after-send request completed.");
                 // Go offline after sending
                 if (app.nimarkogram.messenger.NimarkoConfig.ghostOfflineAfterSend && !internal) {
-                    Utilities.globalQueue.postRunnable(() -> performStatusRequest(true), OFFLINE_DELAY_MS);
+                    Utilities.globalQueue.postRunnable(() -> performStatusRequest(account, true), OFFLINE_DELAY_MS);
                 }
             }
         });
     }
 
     public static void markReadOnServer(MessageObject message, boolean internal) {
+        final int account = message.currentAccount;
         int messageId = message.getId();
         long dialogId = message.getDialogId();
-        TLRPC.EncryptedChat encryptedChat = getMessagesController().getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
-        TLRPC.InputPeer inputPeer = getMessagesController().getInputPeer(message.messageOwner.peer_id);
+        TLRPC.EncryptedChat encryptedChat = MessagesController.getInstance(account).getEncryptedChat(DialogObject.getEncryptedChatId(dialogId));
+        TLRPC.InputPeer inputPeer = MessagesController.getInstance(account).getInputPeer(message.messageOwner.peer_id);
         boolean readMessageContents = message.isVoice() || message.isRoundVideo();
         TLObject req;
         if (inputPeer instanceof TLRPC.TL_inputPeerChannel) {
@@ -136,7 +156,7 @@ public class AyuGhostUtils {
             request.peer = new TLRPC.TL_inputEncryptedChat();
             request.peer.chat_id = encryptedChat.id;
             request.peer.access_hash = encryptedChat.access_hash;
-            request.max_date = message.messageOwner.date != 0 ? message.messageOwner.date : getConnectionsManager().getCurrentTime();
+            request.max_date = message.messageOwner.date != 0 ? message.messageOwner.date : ConnectionsManager.getInstance(account).getCurrentTime();
             req = request;
         } else if (readMessageContents) {
             TLRPC.TL_messages_readMessageContents request = new TLRPC.TL_messages_readMessageContents();
@@ -152,16 +172,15 @@ public class AyuGhostUtils {
         // Explicit bypass instead of the old global one-shot flag: with one flag per
         // process another chat's read request could consume the permission first and
         // let its own receipt through.
-        bypass(req);
-        getConnectionsManager().sendRequest(req, (response, error) -> {
+        ConnectionsManager.getInstance(account).sendRequest(bypass(req), (response, error) -> {
             if (error == null) {
                 if (response instanceof TLRPC.TL_messages_affectedMessages res) {
-                    getMessagesController().processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
+                    MessagesController.getInstance(account).processNewDifferenceParams(-1, res.pts, -1, res.pts_count);
                 }
                 if (internal) FileLog.d("GhostMode: Read-after-send request completed.");
                 // Go offline after sending
                 if (app.nimarkogram.messenger.NimarkoConfig.ghostOfflineAfterSend && !internal) {
-                    Utilities.globalQueue.postRunnable(() -> performStatusRequest(true), OFFLINE_DELAY_MS);
+                    Utilities.globalQueue.postRunnable(() -> performStatusRequest(account, true), OFFLINE_DELAY_MS);
                 }
             }
         });
@@ -210,12 +229,14 @@ public class AyuGhostUtils {
 
         // Recording has its own switch; cancellation must clear an already-sent status.
         if (object instanceof TLRPC.TL_messages_setTyping || object instanceof TLRPC.TL_messages_setEncryptedTyping) {
-            boolean hidden = NimarkoConfig.ghostTyping;
+            boolean hidden = ghostEnabled("ghostTyping", NimarkoConfig.ghostTyping);
             if (object instanceof TLRPC.TL_messages_setTyping typing) {
                 boolean recording = typing.action instanceof TLRPC.TL_sendMessageRecordAudioAction
                         || typing.action instanceof TLRPC.TL_sendMessageRecordRoundAction
                         || typing.action instanceof TLRPC.TL_sendMessageRecordVideoAction;
-                hidden = recording ? NimarkoConfig.ghostRecording : NimarkoConfig.ghostTyping;
+                hidden = recording
+                        ? ghostEnabled("ghostRecording", NimarkoConfig.ghostRecording)
+                        : ghostEnabled("ghostTyping", NimarkoConfig.ghostTyping);
                 if (typing.action instanceof TLRPC.TL_sendMessageCancelAction) hidden = false;
             } else if (!((TLRPC.TL_messages_setEncryptedTyping) object).typing) {
                 hidden = false;
@@ -239,11 +260,12 @@ public class AyuGhostUtils {
         }
 
         // Block read receipts if disabled
-        if (app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts && object instanceof TLRPC.TL_messages_getMessagesViews views && views.increment) {
+        final boolean ghostReads = ghostEnabled("ghostReadReceipts", app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts);
+        if (ghostReads && object instanceof TLRPC.TL_messages_getMessagesViews views && views.increment) {
             if (!AyuState.getAllowReadPacket() && !readExcluded) {
                 views.increment = false;
             }
-        } else if (app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts && (isReadMessageRequest(object))) {
+        } else if (ghostReads && (isReadMessageRequest(object))) {
             // Everything is blocked, including the requests the client sends by itself.
             // Only explicitly bypassed ones go out: "mark as read" and, when the user
             // turns it on, read-after-send.
@@ -253,7 +275,9 @@ public class AyuGhostUtils {
                 return InterceptResult.Blocked(onCompleteOrig);
             }
         }
-        if ((app.nimarkogram.messenger.NimarkoConfig.ghostStories || app.nimarkogram.messenger.NimarkoConfig.hideStoryViews || storyGhostSession) && isReadStoriesRequest(object)) {
+        if ((ghostEnabled("ghostStories", app.nimarkogram.messenger.NimarkoConfig.ghostStories)
+                || ghostEnabled("hideStoryViews", app.nimarkogram.messenger.NimarkoConfig.hideStoryViews)
+                || storyGhostSession) && isReadStoriesRequest(object)) {
             if (storyGhostSession || !readExcluded) {
                 FileLog.d("GhostMode: Blocking story read request.");
                 return InterceptResult.Blocked(onCompleteOrig);
@@ -261,7 +285,7 @@ public class AyuGhostUtils {
         }
 
         // Force offline if online status sending disabled
-        if (app.nimarkogram.messenger.NimarkoConfig.ghostOnline && object instanceof TL_account.updateStatus updateStatus) {
+        if (ghostEnabled("ghostOnline", app.nimarkogram.messenger.NimarkoConfig.ghostOnline) && object instanceof TL_account.updateStatus updateStatus) {
             // Last line of defence: updateTimerProc already stops announcing presence
             // while ghost is on, but anything that still sends this request goes out as
             // "offline" instead of "online".
@@ -269,30 +293,43 @@ public class AyuGhostUtils {
             updateStatus.offline = true;
         }
 
-        // Handle Mark read after sending
-        handleReadAfterSend(account, object);
-
         // Go offline after sending
         RequestDelegate effectiveOnComplete = handleOfflineAfterSend(account, object, onCompleteOrig);
+        // Sending is not permission to read. Only an explicit opt-in and a
+        // successful send may trigger the exception, on the originating account.
+        if (ghostEnabled("ghostReadReceipts", NimarkoConfig.ghostReadReceipts)
+                && ghostEnabled("ghostReadAfterSend", NimarkoConfig.ghostReadAfterSend)
+                && extractPeerFromSendObject(object) != null) {
+            final RequestDelegate delegate = effectiveOnComplete;
+            final long ownerId = UserConfig.getInstance(account).getClientUserId();
+            effectiveOnComplete = (response, error) -> {
+                if (error == null && response != null && ownerId != 0
+                        && UserConfig.getInstance(account).getClientUserId() == ownerId) {
+                    handleReadAfterSend(account, object);
+                }
+                if (delegate != null) delegate.run(response, error);
+            };
+        }
 
         return InterceptResult.Proceed(effectiveOnComplete);
     }
 
     /** True when at least one ghost switch can change the outcome of a request. */
     private static boolean hasActiveGhostFeatures() {
-        return app.nimarkogram.messenger.NimarkoConfig.ghostTyping
-                || app.nimarkogram.messenger.NimarkoConfig.ghostRecording
-                || app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts
-                || app.nimarkogram.messenger.NimarkoConfig.ghostStories
-                || app.nimarkogram.messenger.NimarkoConfig.hideStoryViews
-                || app.nimarkogram.messenger.NimarkoConfig.ghostOnline
-                || app.nimarkogram.messenger.NimarkoConfig.ghostReadAfterSend
-                || app.nimarkogram.messenger.NimarkoConfig.ghostOfflineAfterSend
+        return ghostEnabled("ghostTyping", app.nimarkogram.messenger.NimarkoConfig.ghostTyping)
+                || ghostEnabled("ghostRecording", app.nimarkogram.messenger.NimarkoConfig.ghostRecording)
+                || ghostEnabled("ghostReadReceipts", app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts)
+                || ghostEnabled("ghostStories", app.nimarkogram.messenger.NimarkoConfig.ghostStories)
+                || ghostEnabled("hideStoryViews", app.nimarkogram.messenger.NimarkoConfig.hideStoryViews)
+                || ghostEnabled("ghostOnline", app.nimarkogram.messenger.NimarkoConfig.ghostOnline)
+                || ghostEnabled("ghostReadAfterSend", app.nimarkogram.messenger.NimarkoConfig.ghostReadAfterSend)
+                || ghostEnabled("ghostOfflineAfterSend", app.nimarkogram.messenger.NimarkoConfig.ghostOfflineAfterSend)
                 || storyGhostSession;
     }
 
     private static void handleReadAfterSend(int account, TLObject object) {
-        if (app.nimarkogram.messenger.NimarkoConfig.ghostReadAfterSend && app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts) {
+        if (ghostEnabled("ghostReadAfterSend", app.nimarkogram.messenger.NimarkoConfig.ghostReadAfterSend)
+                && ghostEnabled("ghostReadReceipts", app.nimarkogram.messenger.NimarkoConfig.ghostReadReceipts)) {
             TLRPC.InputPeer peer = extractPeerFromSendObject(object);
 
             if (peer != null) {
@@ -301,37 +338,42 @@ public class AyuGhostUtils {
                         || AyuUnreadPreferences.shouldSuppressRead(dialogId == null ? 0 : dialogId)) {
                     return;
                 }
-                getMessagesStorage().getStorageQueue().postRunnable(() ->
-                    getMessagesStorage().getDialogMaxMessageId(dialogId, maxId ->
-                        markReadOnServer(maxId, peer, true)
-                    )
-                );
+                final long ownerId = UserConfig.getInstance(account).getClientUserId();
+                MessagesStorage storage = MessagesStorage.getInstance(account);
+                storage.getStorageQueue().postRunnable(() -> {
+                    if (ownerId == 0 || UserConfig.getInstance(account).getClientUserId() != ownerId) return;
+                    storage.getDialogMaxMessageId(dialogId, maxId -> {
+                        if (maxId > 0
+                                && ghostEnabled("ghostReadReceipts", NimarkoConfig.ghostReadReceipts)
+                                && ghostEnabled("ghostReadAfterSend", NimarkoConfig.ghostReadAfterSend)
+                                && UserConfig.getInstance(account).getClientUserId() == ownerId
+                                && !AyuGhostPreferences.isReadExcluded(account, dialogId)) {
+                            markReadOnServer(account, maxId, peer, true);
+                        }
+                    });
+                });
             }
         }
     }
 
     private static RequestDelegate handleOfflineAfterSend(int account, TLObject object, RequestDelegate onCompleteOrig) {
-        if ((NimarkoConfig.ghostOnline || NimarkoConfig.ghostOfflineAfterSend) && isMessageSendRequest(object)) {
-            TLRPC.InputPeer peer = extractPeerFromSendObject(object);
-            if (!NimarkoConfig.ghostOnline && peer != null && AyuGhostPreferences.isTypingExcluded(account, getDialogId(peer))) {
-                return onCompleteOrig;
-            }
-            FileLog.d("GhostMode: Wrapping callback for offline-after-send.");
-
-            return (response, error) -> {
-                if (onCompleteOrig != null) {
-                    Utilities.stageQueue.postRunnable(() -> onCompleteOrig.run(response, error));
-                }
-
-                FileLog.d("GhostMode: Scheduling delayed offline status update.");
-                Utilities.globalQueue.postRunnable(() -> {
-                    if (NimarkoConfig.ghostOnline || NimarkoConfig.ghostOfflineAfterSend) {
-                        performStatusRequest(account, true);
-                    }
-                }, OFFLINE_DELAY_MS);
-            };
+        if ((!ghostEnabled("ghostOnline", NimarkoConfig.ghostOnline)
+                && !ghostEnabled("ghostOfflineAfterSend", NimarkoConfig.ghostOfflineAfterSend))
+                || !isMessageSendRequest(object)) {
+            return onCompleteOrig;
         }
-        return onCompleteOrig;
+        final long ownerId = UserConfig.getInstance(account).getClientUserId();
+        return (response, error) -> {
+            if (error == null && response != null && ownerId != 0
+                    && UserConfig.getInstance(account).getClientUserId() == ownerId
+                    && (ghostEnabled("ghostOnline", NimarkoConfig.ghostOnline)
+                            || ghostEnabled("ghostOfflineAfterSend", NimarkoConfig.ghostOfflineAfterSend))) {
+                performStatusRequest(account, true);
+            }
+            if (onCompleteOrig != null) {
+                onCompleteOrig.run(response, error);
+            }
+        };
     }
 
     private static Long extractDialogId(TLObject object) {

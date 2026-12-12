@@ -43,7 +43,9 @@ public class LiquidGlassEffect {
         if (shaderResource != R.raw.liquid_glass_shader) {
             try {
                 compiled = new RuntimeShader(AndroidUtilities.readRes(shaderResource));
+                android.util.Log.i("LinkiGlass", "rich lens compiled: " + shaderResource);
             } catch (IllegalArgumentException e) {
+                android.util.Log.e("LinkiGlass", "rich lens failed, plain fallback: " + e.getMessage());
                 FileLog.e(e);
             }
         }
@@ -86,6 +88,7 @@ public class LiquidGlassEffect {
     }
 
     private int downsample;
+    private int inputWidth, inputHeight;
     private float width, height;
     private float radiusLeftTop;
     private float radiusRightTop;
@@ -155,6 +158,7 @@ public class LiquidGlassEffect {
 
         if (
             this.downsample != downsample ||
+            (hasSurfaceLight && (inputWidth != node.getWidth() || inputHeight != node.getHeight())) ||
             Math.abs(this.width - width) > 0.1f ||
             Math.abs(this.height - height) > 0.1f ||
             Math.abs(this.radiusLeftTop - radiusLeftTop) > 0.1f ||
@@ -207,7 +211,9 @@ public class LiquidGlassEffect {
             }
             if (hasSurfaceLight) {
                 // the Backdrop lens samples the captured page in the pixels of the node
-                plainShader.setFloatUniform("resolution", node.getWidth(), node.getHeight());
+                inputWidth = node.getWidth();
+                inputHeight = node.getHeight();
+                plainShader.setFloatUniform("resolution", inputWidth, inputHeight);
             }
 
             // and the last one for a node off the grid of the screen, e.g. a view on its way
