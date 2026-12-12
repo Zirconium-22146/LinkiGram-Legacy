@@ -31,7 +31,9 @@ public:
 
 	[[nodiscard]] static QString path();
 
-	void import(const QString &fromFile);
+	[[nodiscard]] bool exportTo(const QString &path) const;
+
+	[[nodiscard]] bool import(const QString &fromFile);
 
 private:
 	Config();

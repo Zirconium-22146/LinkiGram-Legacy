@@ -72,7 +72,11 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
     private final int liquidGlassRow = 28;
     private final int linkiYouRow = 29;
     private final int colorOs17Row = 30;
-    private final int material3Row = 31;
+    private final int margyAvatarsRow = 31;
+    private final int margyAvatarShapeRow = 32;
+    private final int margyAvatarRotationRow = 36;
+    private final int margyMonetRow = 33;
+    private final int snowEverywhereRow = 34;
     @Override protected void prepareSettingsSearch() {
         materialExpanded = true;
         iosExpanded = true;
@@ -107,7 +111,7 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
     }
 
     @Override
-    protected CharSequence getTitle() {
+    public String getTitle() {
          
         return getString(R.string.AP_Header_Appearance);
     }
@@ -121,8 +125,7 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
     @Override
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         boolean linkiYou = app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()
-                || app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
-                || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled();
+                || app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled();
         items.add(UItem.asHeader(getString(R.string.AP_Header_Appearance)));
         // Панель верхних/нижних вкладок — первой строкой, чтобы её нельзя было не найти.
         items.add(UItem.asButton(bottomTabsRow, getString(R.string.NM_TP_Title), getMainTabsPanelValue()));
@@ -132,9 +135,6 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
         items.add(SettingsHelper.asSwitchCG(colorOs17Row, getString(R.string.NM_ColorOS17),
                         getString(R.string.NM_ColorOS17_Desc))
                 .setChecked(app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()));
-        items.add(SettingsHelper.asSwitchCG(material3Row, getString(R.string.NM_Material3),
-                        getString(R.string.NM_Material3_Desc))
-                .setChecked(app.nimarkogram.messenger.appearance.Material3Theme.isEnabled()));
         if (app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled())
             items.add(UItem.asButton(YOU_CUSTOMIZE, getString(R.string.LinkiYouCustomize)));
         items.add(UItem.asButton(2002, getString(R.string.LF_Menu)));
@@ -190,6 +190,11 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
                 .setChecked(NimarkoConfig.hideActionBarStatus));
         items.add(SettingsHelper.asSwitchCG(snowflakesRow, getString(R.string.CP_Snowflakes_Header))
                 .setChecked(app.nimarkogram.messenger.NimarkoConfig.drawSnowInActionBar)
+        );
+        items.add(SettingsHelper.asSwitchCG(snowEverywhereRow,
+                getString(R.string.NM_SnowEverywhere),
+                getString(R.string.NM_SnowEverywhere_Desc))
+                .setChecked(NimarkoConfig.drawSnowEverywhere)
         );
         items.add(UItem.asButton(customTitleRow, getString(R.string.NM_CustomTitle), getCustomTitleValueText()));
         items.add(UItem.asShadow(null));
@@ -248,6 +253,25 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
                         getString(R.string.NM_ForumAvatarsLikeChats_Desc))
                 .setChecked(NimarkoConfig.forumAvatarsLikeChats)
         );
+        items.add(SettingsHelper.asSwitchCG(margyAvatarsRow,
+                        getString(R.string.NM_MargyAvatars),
+                        getString(R.string.NM_MargyAvatars_Desc))
+                .setChecked(app.nimarkogram.messenger.margy.MargyConfig.avatars())
+        );
+        if (app.nimarkogram.messenger.margy.MargyConfig.avatars()) {
+            items.add(UItem.asButton(margyAvatarShapeRow,
+                    getString(R.string.NM_MargyAvatarShape),
+                    margyShapeName(app.nimarkogram.messenger.margy.MargyConfig.avatarShape())));
+            items.add(SettingsHelper.asSwitchCG(margyAvatarRotationRow,
+                            getString(R.string.NM_MargyAvatarRotation),
+                            getString(R.string.NM_MargyAvatarRotation_Desc))
+                    .setChecked(app.nimarkogram.messenger.margy.MargyConfig.avatarRotation()));
+        }
+        items.add(SettingsHelper.asSwitchCG(margyMonetRow,
+                        getString(R.string.NM_MargyMonet),
+                        getString(R.string.NM_MargyMonet_Desc))
+                .setChecked(app.nimarkogram.messenger.margy.MargyConfig.monet())
+        );
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.NM_Stickers_Header)));
@@ -274,13 +298,6 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
             refreshMaterialViews();
             return;
         }
-        if (item.id == material3Row) {
-            boolean enabled = !app.nimarkogram.messenger.appearance.Material3Theme.isEnabled();
-            app.nimarkogram.messenger.appearance.Material3Theme.setEnabled(enabled);
-            updateCheckState(view, enabled);
-            refreshMaterialViews();
-            return;
-        }
         if (item.id == linkiYouRow) {
             boolean enabled = !app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled();
             app.nimarkogram.messenger.appearance.LinkiGramYouTheme.setEnabled(enabled);
@@ -289,13 +306,11 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
             return;
         }
         if ((app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()
-                || app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
-                || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled())
+                || app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled())
                 && (item.id == MATERIAL_ALL || item.id == MATERIAL_HEADERS || item.id == disableDividersRow
                 || item.id == materialCardsRow || item.id == oneUISwitchesRow
                 || (item.id >= STYLE_BASE && item.id < STYLE_BASE + 8))) return;
-        if ((app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
-                || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled())
+        if (app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()
                 && item.id >= STYLE_BASE + 8 && item.id < STYLE_BASE + 10) return;
         if (item.id == YOU_CUSTOMIZE) { presentFragment(new YouCustomizationActivity()); return; }
         if (item.id == SETTINGS_ICON_COLORS) { showSettingsIconColors(); return; }
@@ -359,6 +374,9 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
             updateCheckState(view, app.nimarkogram.messenger.NimarkoConfig.drawSnowInActionBar);
 
             showRestartBulletin();
+        } else if (item.id == snowEverywhereRow) {
+            NimarkoConfig.toggleDrawSnowEverywhere();
+            updateCheckState(view, NimarkoConfig.drawSnowEverywhere);
         } else if (item.id == iconPackRow) {
             presentFragment(new IconPackSelectorActivity());   
         } else if (item.id == oneUISwitchesRow) {
@@ -428,6 +446,25 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
             NimarkoConfig.toggleForumAvatarsLikeChats();
             updateCheckState(view, NimarkoConfig.forumAvatarsLikeChats);
             
+            if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
+        } else if (item.id == margyAvatarsRow) {
+            app.nimarkogram.messenger.margy.MargyConfig.toggleAvatars();
+            listView.adapter.update(false);
+        } else if (item.id == margyAvatarRotationRow) {
+            final boolean enabled = !app.nimarkogram.messenger.margy.MargyConfig.avatarRotation();
+            app.nimarkogram.messenger.margy.MargyConfig.setAvatarRotation(enabled);
+            updateCheckState(view, enabled);
+            if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
+        } else if (item.id == margyAvatarShapeRow) {
+            app.nimarkogram.messenger.margy.MargyAvatarShapeSheet.show(this, () -> {
+                if (listView != null) {
+                    listView.invalidate();
+                    listView.adapter.update(false);
+                }
+            });
+        } else if (item.id == margyMonetRow) {
+            app.nimarkogram.messenger.margy.MargyConfig.toggleMonet();
+            updateCheckState(view, app.nimarkogram.messenger.margy.MargyConfig.monet());
             if (getParentLayout() != null) getParentLayout().rebuildAllFragmentViews(false, false);
         } else if (item.id == forceBlurRow) {
             NimarkoConfig.toggleForceBlur();
@@ -541,7 +578,6 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
 
     private String getSwitchStyleValueText() {
         if (app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()) return "ColorOS 17";
-        if (app.nimarkogram.messenger.appearance.Material3Theme.isEnabled()) return "Material 3";
         if (app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()) return "Material You";
         return switch (NimarkoConfig.switchStyle) {
             case NimarkoConfig.SWITCH_STYLE_ONEUI -> "One UI";
@@ -678,6 +714,21 @@ public class AppearancePreferencesActivity extends NimarkoUniversalPreferencesAc
         });
         b.setNegativeButton(getString(R.string.Cancel), null);
         b.show();
+    }
+
+    private CharSequence margyShapeName(int shape) {
+        switch (shape) {
+            case 0: return getString(R.string.NM_MargyShapeCircle);
+            case 1: return getString(R.string.NM_MargyShapeRounded);
+            case 2: return getString(R.string.NM_MargyShapeSquare);
+            case 3: return getString(R.string.NM_MargyShapeCookie);
+            case 4: return getString(R.string.NM_MargyShapeClover);
+            case 5: return getString(R.string.NM_MargyShapeBurst);
+            case 6: return getString(R.string.NM_MargyShapeSun);
+            case 7: return getString(R.string.NM_MargyShapePentagon);
+            case 8: return getString(R.string.NM_MargyShapeHexagon);
+            default: return getString(R.string.NM_MargyShapeHeart);
+        }
     }
 
 }

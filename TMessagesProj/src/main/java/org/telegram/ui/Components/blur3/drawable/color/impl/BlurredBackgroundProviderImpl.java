@@ -14,7 +14,6 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
 import app.nimarkogram.messenger.appearance.ClientTheme;
-import app.nimarkogram.messenger.appearance.LinkiGramYouTheme;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProvider;
 import org.telegram.ui.Components.blur3.drawable.color.BlurredBackgroundProviderBuilder;
@@ -39,17 +38,8 @@ public class BlurredBackgroundProviderImpl {
                 if (!LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS)) {
                     return Theme.getColor(Theme.key_windowBackgroundWhite, r) | 0xFF000000;
                 }
-                if (ClientTheme.glassEnabled()) {
-                    // Linki Glass over the You layer: the bar is a lens over the page, so its fill
-                    // has to stay translucent. Solving it to the solid glass target at 0.85 alpha
-                    // produced a plain slab with the blurred page hidden behind it.
-                    return Theme.multAlpha(Theme.getColor(Theme.key_glass_targetMainTabs, r),
-                            isDark ? 0.30f : 0.24f);
-                }
-                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
-                final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
-                final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTabs, r);
-                return solveSrcColor(colorBg, colorTarget, alpha);
+                return Theme.multAlpha(Theme.getColor(Theme.key_glass_targetMainTabs, r),
+                        ClientTheme.glassRefractionEnabled() ? (isDark ? 0.17f : 0.13f) : 0.90f);
             })
             .setStrokeColorTop(0x11000000, 0x06FFFFFF)
             .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
@@ -71,6 +61,23 @@ public class BlurredBackgroundProviderImpl {
             .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
             .setShadowColor(0x20000000, 0x04FFFFFF)
             .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
+            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .build();
+    }
+
+    /** topPanel with a tighter shadow, closer to the pill: the folder tabs of the chat list and News (designer 11-20) */
+    public static BlurredBackgroundProvider topPanelTabs(Theme.ResourcesProvider resourcesProvider) {
+        return new BlurredBackgroundProviderBuilder(resourcesProvider)
+            .setBackgroundColor((r, isDark) -> {
+                final float alpha = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS) ? 0.85f : 0.76f;
+                final int colorBg = Theme.getColor(Theme.key_windowBackgroundWhite, r);
+                final int colorTarget = Theme.getColor(Theme.key_glass_targetMainTopPanel, r);
+                return solveSrcColor(colorBg, colorTarget, alpha);
+            })
+            .setStrokeColorTop(0x11000000, 0x06FFFFFF)
+            .setStrokeColorBottom(0x20000000, 0x11FFFFFF)
+            .setShadowColor(0x20000000, 0x04FFFFFF)
+            .setShadowLayer(dpf2(1.75f), 0, dpf2(0.6f))
             .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
             .build();
     }
@@ -134,15 +141,8 @@ public class BlurredBackgroundProviderImpl {
                         return Theme.multAlpha(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, r),
                                 isDark ? 0.55f : 0.62f);
                     }
-                    if (ClientTheme.glassEnabled()) {
-                        // LinkiGram You + Linki Glass: the menu is a glass panel over the You surface.
-                        return ClientTheme.glassColor(ClientTheme.SURFACE_HIGH, isDark);
-                    }
-                    if (LinkiGramYouTheme.isEnabled()) {
-                        return Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, r) | 0xFF000000;
-                    }
                     return Theme.multAlpha(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, r),
-                            android.os.Build.VERSION.SDK_INT >= 33 ? (isDark ? 0.28f : 0.22f) : 0.85f);
+                            ClientTheme.glassRefractionEnabled() ? (isDark ? 0.22f : 0.17f) : 0.94f);
                 })
                 .setStrokeColorTop(0x44FFFFFF, 0)
                 .setStrokeColorBottom(0x22FFFFFF, 0)

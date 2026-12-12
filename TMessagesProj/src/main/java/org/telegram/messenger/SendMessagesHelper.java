@@ -8282,7 +8282,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                                 lastFragment.getContext(),
                                 lastFragment.getResourceProvider(),
                                 AmountUtils.Amount.fromNano(media.ton_amount, AmountUtils.Currency.TON),
-                                false,
                                 () -> performSendMessageRequest(req, msgObj, originalPath, parentMessage, check, delayedMessage, parentObject, params, scheduled)
                             ).show();
                             final ArrayList<MessageObject> arrayList = new ArrayList<>();
@@ -9126,7 +9125,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 if (MessageObject.isNewGifDocument(sentMedia.document)) {
                     boolean save;
                     if (MessageObject.isDocumentHasAttachedStickers(sentMedia.document)) {
-                        save = getMessagesController().saveGifsWithStickers;
+                        save = getMessagesController().config.saveGifsWithStickers.get();
                     } else {
                         save = true;
                     }
@@ -9566,7 +9565,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         String extL = ext.toLowerCase();
         String permormer = null;
         String title = null;
-        boolean isVoice = false;
         int duration = 0;
         Bitmap cover = null;
         if (extL.equals("mp3") || extL.equals("m4a")) {
@@ -9580,7 +9578,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 }
                 cover = audioInfo.getCover();
             }
-        } else if (extL.equals("opus") || extL.equals("ogg") || extL.equals("flac")) {
+        } else if (extL.equals("opus") || extL.equals("ogg") || extL.equals("oga") || extL.equals("flac")) {
             MediaMetadataRetriever mediaMetadataRetriever = null;
             try {
                 mediaMetadataRetriever = new MediaMetadataRetriever();
@@ -9594,9 +9592,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 byte[] art = mediaMetadataRetriever.getEmbeddedPicture();
                 if (art != null) {
                     cover = BitmapFactory.decodeByteArray(art, 0, art.length);
-                }
-                if (editingMessageObject == null && extL.equals("ogg") && MediaController.isOpusFile(f.getAbsolutePath()) == 1) {
-                    isVoice = true;
                 }
             } catch (Exception e) {
                 FileLog.e(e);
@@ -9623,9 +9618,6 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                 attributeAudio.performer = "";
             }
             attributeAudio.flags |= 2;
-            if (isVoice) {
-                attributeAudio.voice = true;
-            }
         }
         boolean sendNew = false;
         if (originalPath != null) {
@@ -9653,6 +9645,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                     document = (TLRPC.TL_document) sentData[0];
                     parentObject = (String) sentData[1];
                 }
+            }
+            if (MessageObject.isVoiceDocument(document) && (extL.equals("ogg") || extL.equals("oga") || extL.equals("opus"))) {
+                document = null;
+                parentObject = null;
             }
             ensureMediaThumbExists(accountInstance, isEncrypted, document, path, null, 0);
         }
@@ -9684,6 +9680,7 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         document.mime_type = "audio/m4a";
                         break;
                     case "ogg":
+                    case "oga":
                         document.mime_type = "audio/ogg";
                         break;
                     case "flac":
@@ -10374,6 +10371,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         }
                     }
                 } else if (result.content != null) {
+                    if (!ImageLoader.isHttpUrl(result.content.url)) {
+                        return;
+                    }
                     String ext = ImageLoader.getHttpUrlExtension(result.content.url, null);
                     if (TextUtils.isEmpty(ext)) {
                         ext = FileLoader.getExtensionByMimeType(result.content.mime_type);

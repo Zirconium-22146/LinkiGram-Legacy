@@ -30,7 +30,7 @@ public final class TgWsBridge {
         }
     }
 
-    public static int start(String host, int port, String dcIps, String secret, boolean verbose) {
+    public static int start(String host, int port, String secret) {
         try {
             return module().callAttr("start", host, port, secret).toInt();
         } catch (Throwable t) {
@@ -62,6 +62,14 @@ public final class TgWsBridge {
             PyObject result = module().callAttr("stats");
             return result == null ? "" : result.toString();
         } catch (Throwable t) { return ""; }
+    }
+
+    public static boolean hasReceivedTraffic() {
+        try {
+            return module().callAttr("has_received_traffic").toBoolean();
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     public static String secretWithPrefix() {

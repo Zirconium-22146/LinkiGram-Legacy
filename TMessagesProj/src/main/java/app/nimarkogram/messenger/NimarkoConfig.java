@@ -195,13 +195,14 @@ public final class NimarkoConfig {
         getEditor().putBoolean("OEAppearanceMd3MiniPlayer", value).apply();
     }
 
-    // Online lyrics providers (LRCLIB/lrcmux) opt-in; the track name leaves the device.
+    // Opt-in to sending track metadata to online lyrics providers.
     public static boolean lrclibAllowed() {
         return getPreferences().getBoolean("OEPlayerLrclibAllowed", false);
     }
 
     public static void setLrclibAllowed(boolean value) {
         getEditor().putBoolean("OEPlayerLrclibAllowed", value).commit();
+        if (!value) app.exteraless.player.OnlineLyrics.cancelAll();
     }
 
     public static boolean pluginsEngine = getPreferences().getBoolean("pluginsEngine", true);
@@ -331,7 +332,17 @@ public final class NimarkoConfig {
         getEditor().putBoolean("ghostStories", ghostStories).apply();
     }
 
-    public static volatile boolean ghostReadAfterSend = getPreferences().getBoolean("ghostReadAfterSend", false);
+    public static volatile boolean ghostReadAfterSend = loadGhostReadAfterSend();
+
+    private static boolean loadGhostReadAfterSend() {
+        // Older defaults/presets silently enabled a privacy exception. Require a
+        // fresh, explicit opt-in once; keep the existing key for settings backups.
+        if (!getPreferences().getBoolean("ghostReadAfterSendOptInV2", false)) {
+            getEditor().putBoolean("ghostReadAfterSend", false)
+                    .putBoolean("ghostReadAfterSendOptInV2", true).apply();
+        }
+        return getPreferences().getBoolean("ghostReadAfterSend", false);
+    }
     public static void toggleGhostReadAfterSend() {
         ghostReadAfterSend = !ghostReadAfterSend;
         getEditor().putBoolean("ghostReadAfterSend", ghostReadAfterSend).apply();
@@ -363,9 +374,9 @@ public final class NimarkoConfig {
         ghostOnline = hiding;
         ghostReadReceipts = hiding;
         ghostStories = hiding;
-        // Read-after-send sends a real read receipt, so a hiding preset must not turn
-        // it on: it is an explicit opt-in only.
-        ghostReadAfterSend = !hiding;
+        // Read-after-send sends a real read receipt, so no preset turns it on:
+        // it stays an explicit opt-in only.
+        ghostReadAfterSend = false;
         ghostOfflineAfterSend = preset == PRESET_PARANOIA;
         keepChatsUnread = hiding;
         getEditor()
@@ -510,6 +521,11 @@ public final class NimarkoConfig {
     }
 
     public static volatile boolean saveDeletedMessages = getPreferences().getBoolean("saveDeletedMessages", true);
+    public static volatile boolean linkiShareEverywhere = getPreferences().getBoolean("linkiShareEverywhere", false);
+    public static void toggleLinkiShareEverywhere() {
+        linkiShareEverywhere = !linkiShareEverywhere;
+        getEditor().putBoolean("linkiShareEverywhere", linkiShareEverywhere).apply();
+    }
     public static void toggleSaveDeletedMessages() {
         saveDeletedMessages = !saveDeletedMessages;
         getEditor().putBoolean("saveDeletedMessages", saveDeletedMessages).apply();
@@ -932,6 +948,12 @@ public final class NimarkoConfig {
 
     public static boolean drawSnowInActionBar = getPreferences().getBoolean("drawSnowInActionBar", false);
     public static void toggleDrawSnowInActionBar() { drawSnowInActionBar = !drawSnowInActionBar; getEditor().putBoolean("drawSnowInActionBar", drawSnowInActionBar).apply(); }
+
+    public static boolean drawSnowEverywhere = getPreferences().getBoolean("drawSnowEverywhere", true);
+    public static void toggleDrawSnowEverywhere() {
+        drawSnowEverywhere = !drawSnowEverywhere;
+        getEditor().putBoolean("drawSnowEverywhere", drawSnowEverywhere).apply();
+    }
 
     /**
      * Linkigram Legacy: round "iOS style" bubbles, round send buttons and avatars are a
@@ -1558,6 +1580,25 @@ public final class NimarkoConfig {
     public static void setCameraXFpsRange(int value) {
         cameraXFpsRange = normalizeCameraXFpsRange(value);
         getEditor().putInt("cameraXFpsRange", cameraXFpsRange).apply();
+    }
+
+    /**
+     * Frame rate requested from the stock attach camera when it records a video.
+     * 60 fps only lands in the file when the encoder accepts it; the recorder falls
+     * back to 30 when the device refuses, so this never blocks recording.
+     */
+    public static final int CameraVideoFps30 = 30;
+    public static final int CameraVideoFps60 = 60;
+
+    private static int normalizeCameraVideoFps(int value) {
+        return value == CameraVideoFps60 ? CameraVideoFps60 : CameraVideoFps30;
+    }
+
+    public static int cameraVideoFps = normalizeCameraVideoFps(
+            getPreferences().getInt("cameraVideoFps", CameraVideoFps30));
+    public static void setCameraVideoFps(int value) {
+        cameraVideoFps = normalizeCameraVideoFps(value);
+        getEditor().putInt("cameraVideoFps", cameraVideoFps).apply();
     }
 
     public static boolean cameraStabilisation = getPreferences().getBoolean("cameraStabilisation", false);

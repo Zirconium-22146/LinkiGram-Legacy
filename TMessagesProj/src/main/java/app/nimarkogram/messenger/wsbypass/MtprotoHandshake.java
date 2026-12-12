@@ -176,12 +176,8 @@ public final class MtprotoHandshake {
         try {
             if (value == null) return "";
             String s = value.trim().toLowerCase(Locale.ROOT);
-            if (s.startsWith("dd") || s.startsWith("ee")) {
-                if (s.length() >= 34) {
-                    s = s.substring(2, 34);
-                } else {
-                    s = s.substring(2);
-                }
+            if ((s.length() == 34 && s.startsWith("dd")) || (s.length() >= 34 && s.startsWith("ee"))) {
+                s = s.substring(2, 34);
             }
             if (s.length() != 32) return "";
             for (int i = 0; i < 32; i++) {

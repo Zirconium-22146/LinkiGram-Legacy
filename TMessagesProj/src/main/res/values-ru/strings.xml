@@ -595,6 +595,9 @@
     <string name="NM_Menu_Reorder">Порядок пунктов меню</string>
     <string name="NM_Menu_Reorder_Desc">Перетаскивайте пункты контекстного меню сообщения. Удерживайте строку, чтобы начать перетаскивание.</string>
     <string name="NM_Menu_Reorder_Reset">Сбросить порядок</string>
+    <string name="NM_Drawer_Reorder">Порядок пунктов меню</string>
+    <string name="NM_Drawer_Reorder_Desc">Перетаскивайте пункты бокового меню. Удерживайте строку, чтобы начать перетаскивание; видимость — свитчами выше.</string>
+    <string name="NM_Drawer_Divider">Разделитель</string>
     <string name="NM_Menu_Haptic">Виброотклик</string>
     <string name="NM_Menu_Haptic_Desc">Вибрация при открытии меню и закрытии свайпом.</string>
     <string name="NM_Menu_CompactPerChat_On">Компактное меню включено для этого чата</string>
@@ -1259,6 +1262,9 @@
     <string name="NM_CAM_RoundCamera">Камера для кружков</string>
     <string name="NM_CAM_FrontCamera">Передняя камера</string>
     <string name="NM_CAM_RearCamera">Задняя камера</string>
+    <string name="NM_CAM_VideoFps">Частота кадров видео</string>
+    <string name="NM_CAM_VideoFps_Auto">Авто (30 к/с)</string>
+    <string name="NM_CAM_VideoFps_High">60 к/с (если поддерживается)</string>
     <string name="NM_CAM_AskCamera">Спрашивать</string>
     <string name="NM_CAM_DualUnavailable">Двойная камера не поддерживается на этом устройстве</string>
     <string name="NM_CAM_RoundVideoSize_Auto">Авто</string>
@@ -1543,6 +1549,12 @@
     <string name="NM_Ayu_ShadowDb">Локальное хранилище сохранённых сообщений и данных трекинга.</string>
     <!-- LinkiGram: custom launcher icon colour picker -->
     <string name="AppIconCustomColor">Свой цвет</string>
+    <string name="NM_AppIcon_Aurora">Аврора</string>
+    <string name="NM_AppIcon_Sunset">Закат</string>
+    <string name="NM_AppIcon_Mint">Мята</string>
+    <string name="NM_AppIcon_Neon">Неон</string>
+    <string name="NM_AppIcon_Gold">Золото</string>
+    <string name="NM_AppIcon_Midnight">Полночь</string>
     <string name="AppIconCustomColorHint">Введите HEX-код цвета (например #1E88E5). Android не умеет перекрашивать иконку на лету, поэтому применится ближайший из 16 встроенных цветов.</string>
 
 
@@ -1675,6 +1687,13 @@
 <string name="OEAiPresetSave">Сохранить текущую пару</string>
 
 <string name="OEAiPresetName">Название пары</string>
+<string name="NM_AiProviders_Title">ИИ-провайдеры</string>
+<string name="NM_AiProviders_Header">Провайдеры</string>
+<string name="NM_AiProviders_Add">Добавить провайдера</string>
+<string name="NM_AiProviders_AddDesc">Новая пара «адрес и модель»</string>
+<string name="NM_AiProviders_AddHint">Задайте адрес, модель и ключ нового провайдера</string>
+<string name="NM_AiProviders_Delete">Удалить провайдера</string>
+<string name="NM_AiProviders_DeleteConfirm">Удалить «%1$s»?</string>
 
 <string name="OEAiRoleAdd">Добавить свою</string>
 
@@ -1693,6 +1712,16 @@
 <string name="LinkiRelativeLastSeen">Относительное время в сети</string>
 <string name="LinkiHidePhone">Скрывать свой номер на этом устройстве</string>
     <string name="OEAiAsk">Спросить ИИ</string>
+    <string name="OEAiReply">Ответить этим текстом</string>
+    <string name="OEAiYouWrite">Вы пишете: %1$s</string>
+    <string name="OEAiAuthorSays">%1$s пишет: %2$s</string>
+    <string name="OEAiPhotoOnly">[фото]</string>
+    <string name="OEAiSomeone">Кто-то</string>
+    <string name="LinkiChatAssistantReady">ИИ готов: %1$s</string>
+    <string name="LinkiChatAssistantNotReady">ИИ не настроен. Укажите адрес, модель и ключ.</string>
+    <string name="LinkiChatAssistantConfigure">Открыть настройки ИИ</string>
+    <string name="LinkiChatAssistantEncrypted">Секретные чаты не поддерживаются ассистентом</string>
+    <string name="LinkiChatAssistantEnabledNow">Ассистент отвечает на новые входящие сообщения в этом чате</string>
     <string name="LinkiSettingsIconColors">Цвет значков в настройках</string>
     <string name="LinkiIconsNeutral">Нейтральные</string>
     <string name="LinkiIconsAccent">Акцент темы</string>
@@ -1782,6 +1811,20 @@
     <string name="LinkiYouSystemColor">Использовать цвета системы</string>
     <string name="LinkiYouColorsInfo">Из акцентного цвета создаётся палитра Material You для светлой и тёмной темы.</string>
     <string name="LinkiYouLayout">Расположение</string>
+    <string name="LinkiYouRoles">Роли цветов</string>
+    <string name="LinkiYouRoleBackground">Фон</string>
+    <string name="LinkiYouRoleSurface">Поверхность</string>
+    <string name="LinkiYouRoleSurfaceHigh">Приподнятая поверхность</string>
+    <string name="LinkiYouRoleOnSurface">Текст</string>
+    <string name="LinkiYouRoleSecondary">Вторичный текст</string>
+    <string name="LinkiYouRolePrimary">Акцент</string>
+    <string name="LinkiYouRoleContainer">Контейнер</string>
+    <string name="LinkiYouRoleOutline">Обводка</string>
+    <string name="LinkiYouRoleOutBubble">Исходящие сообщения</string>
+    <string name="LinkiYouRoleInBubble">Входящие сообщения</string>
+    <string name="LinkiYouRoleAuto">Автоматически</string>
+    <string name="LinkiYouRolesInfo">Роли цветов переопределяют палитру, построенную из акцентного цвета. Светлая и тёмная темы настраиваются отдельно — удержание сбрасывает роль.</string>
+    <string name="LinkiYouResetColors">Сбросить роли цветов</string>
     <!-- Account session import/export -->
     <string name="SessionTransferButton">Сессия</string>
     <string name="SessionTransferLogin">Войти через сессию</string>
@@ -1829,4 +1872,11 @@
     <string name="NM_UnreadResetDone">Настройки чатов сброшены</string>
     <string name="NM_UnreadReadReceiptsHidden">«прочитано» не отправляется</string>
     <string name="NM_UnreadPrivateOnly">«Прочитано» видно только в личных чатах</string>
+    <string name="NM_HUB_Card_AI">Провайдеры, модели и автоответы</string>
+    <string name="NM_HUB_Card_Background">Фон приложения и Linki Glass</string>
+    <string name="NM_HUB_Card_Folders">Вкладки папок и оформление</string>
+    <string name="NM_HUB_Card_BottomTabs">Выбор и порядок вкладок</string>
+    <string name="NM_HUB_Card_ChatExtras">Дополнительные настройки списка чатов</string>
+    <string name="NM_HUB_Card_You">Цвета, формы и навигация</string>
+    <string name="NM_HUB_Card_Experimental">Возможности в разработке</string>
 </resources>

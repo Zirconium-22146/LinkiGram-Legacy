@@ -17,6 +17,7 @@ import com.google.android.material.color.utilities.SchemeTonalSpot;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.LiteMode;
+import org.telegram.messenger.SharedConfig;
 import org.telegram.ui.ActionBar.Theme;
 
 /** Shared semantic roles and geometry for both complete client appearances. */
@@ -32,8 +33,7 @@ public final class ClientTheme {
     private ClientTheme() { }
 
     public static boolean isEnabled() {
-        return ColorOs17Theme.isEnabled() || LinkiGramYouTheme.isEnabled()
-                || Material3Theme.isEnabled();
+        return ColorOs17Theme.isEnabled() || LinkiGramYouTheme.isEnabled();
     }
 
     public static int resolveColor(int key, int original) {
@@ -41,28 +41,39 @@ public final class ClientTheme {
         if (key == Theme.key_chat_outBubbleGradient1 || key == Theme.key_chat_outBubbleGradient2
                 || key == Theme.key_chat_outBubbleGradient3 || key == Theme.key_chat_outBubbleGradientAnimated)
             return 0;
-        if (LinkiGramYouTheme.isEnabled() || Material3Theme.isEnabled()) {
+        if (LinkiGramYouTheme.isEnabled()) {
             if (key == Theme.key_actionBarTabActiveText) return color(ON_CONTAINER);
             if (key == Theme.key_actionBarTabLine) return color(CONTAINER);
+            int messageColor = LinkiGramYouTheme.resolveMessageColor(key, Theme.isCurrentThemeDark(), LinkiGramYouTheme.paletteSeed());
+            if (messageColor != 0) return messageColor;
         }
         int role = ROLES.get(key, 0);
         return role == 0 ? original : color(role);
     }
 
-    /**
-     * Linki Glass on top of the LinkiGram You layer: the You surfaces are painted as glass
-     * panels instead of solid surfaces, so every screen styled by the You theme follows
-     * the Linki Glass switch as well.
-     */
     public static boolean glassEnabled() {
-        return LinkiGramYouTheme.isEnabled()
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+        return LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+    }
+
+    public static boolean glassRefractionEnabled() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && glassEnabled()
+                && !LiteMode.isPowerSaverApplied()
+                && SharedConfig.getDevicePerformanceClass() != SharedConfig.PERFORMANCE_CLASS_LOW;
     }
 
     /** A You role as a glass fill: the blurred background behind the panel shows through. */
     public static int glassColor(int role, boolean dark) {
-        return Theme.multAlpha(color(role), dark ? 0.66f : 0.78f);
+        final int tint;
+        if (isEnabled()) {
+            tint = color(role);
+        } else {
+            final int key = role == CONTAINER ? Theme.key_featuredStickers_addButton
+                    : role == SURFACE_HIGH ? Theme.key_actionBarDefaultSubmenuBackground
+                    : Theme.key_windowBackgroundWhite;
+            tint = Theme.getColor(key);
+        }
+        return Theme.multAlpha(tint, dark ? 0.82f : 0.90f);
     }
 
     public static int glassColor(int role) {
@@ -94,26 +105,22 @@ public final class ClientTheme {
                 default: return 0;
             }
         }
+        if (LinkiGramYouTheme.isEnabled()) {
+            return LinkiGramYouTheme.roleColor(LinkiGramYouTheme.paletteSeed(), dark, role);
+        }
         int[] colors = palette(dark).colors;
         return colors[role > 0 && role < colors.length ? role : ON_SURFACE];
     }
 
     private static Palette palette(boolean dark) {
-        int seed;
-        if (Material3Theme.isEnabled()) {
-            // Material 3 keeps its own fixed tonal seed, so it never tracks the
-            // wallpaper accent the way the Material You layer does.
-            seed = Material3Theme.getSeedColor();
-        } else {
-            seed = 0xFF6750A4;
-            Context context = ApplicationLoader.applicationContext;
-            if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                try { seed = context.getColor(android.R.color.system_accent1_500); }
-                catch (RuntimeException ignored) { }
-            }
-            int customSeed = LinkiGramYouTheme.getSeedColor();
-            if (customSeed != 0) seed = customSeed;
+        int seed = 0xFF6750A4;
+        Context context = ApplicationLoader.applicationContext;
+        if (context != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try { seed = context.getColor(android.R.color.system_accent1_500); }
+            catch (RuntimeException ignored) { }
         }
+        int customSeed = LinkiGramYouTheme.getSeedColor();
+        if (customSeed != 0) seed = customSeed;
         Palette result = cachedPalette;
         if (result == null || result.dark != dark || result.seed != seed) {
             synchronized (ClientTheme.class) {
@@ -146,23 +153,19 @@ public final class ClientTheme {
 
     public static int popupRadius() {
         if (ColorOs17Theme.isEnabled()) return 24;
-        if (Material3Theme.isEnabled()) return 12;
-        return LinkiGramYouTheme.radius("popup", 16);
+        return LinkiGramYouTheme.radius("popup", LinkiGramYouTheme.MEDIUM_SHAPE_DP);
     }
     public static int dialogRadius() {
         if (ColorOs17Theme.isEnabled()) return 24;
-        if (Material3Theme.isEnabled()) return 28;
         return LinkiGramYouTheme.radius("dialog", 28);
     }
     public static int sectionRadius() {
         if (ColorOs17Theme.isEnabled()) return 20;
-        if (Material3Theme.isEnabled()) return 24;
-        return LinkiGramYouTheme.radius("section", 24);
+        return LinkiGramYouTheme.radius("section", LinkiGramYouTheme.LARGE_SHAPE_DP);
     }
     public static int bubbleRadius() {
         if (ColorOs17Theme.isEnabled()) return 20;
-        if (Material3Theme.isEnabled()) return 20;
-        return LinkiGramYouTheme.radius("bubble", 24);
+        return LinkiGramYouTheme.radius("bubble", LinkiGramYouTheme.BUBBLE_SHAPE_DP);
     }
     public static int menuHeight() {
         if (ColorOs17Theme.isEnabled()) return 52;
@@ -179,16 +182,19 @@ public final class ClientTheme {
     }
 
     private static Drawable roundedSurface(Drawable original, int color, boolean topOnly, int radius) {
-        if (!isEnabled() || original == null) return original;
-        // Linki Glass on the You layer: the same panels become glass panes, so the
-        // dimmed content behind a dialog or sheet stays visible through the surface.
-        if (glassEnabled()) {
-            color = Theme.multAlpha(color, Theme.isCurrentThemeDark() ? 0.72f : 0.82f);
-        }
+        final boolean glass = glassEnabled();
+        if ((!isEnabled() && !glass) || original == null) return original;
         Rect padding = new Rect();
         original.getPadding(padding);
         GradientDrawable panel = new GradientDrawable();
-        panel.setColor(0xFFFFFFFF);
+        if (glass) {
+            // Keep the sheen in the drawable so theme bindings can replace its color filter.
+            panel.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            panel.setColors(new int[]{0xFAFFFFFF, 0xE8FFFFFF, 0xE0FFFFFF});
+            panel.setStroke(AndroidUtilities.dp(1), 0xF8FFFFFF);
+        } else {
+            panel.setColor(0xFFFFFFFF);
+        }
         float r = AndroidUtilities.dp(topOnly ? 28 : radius);
         if (topOnly) panel.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
         else panel.setCornerRadius(r);
@@ -273,7 +279,7 @@ public final class ClientTheme {
                 Theme.key_picker_badgeText);
         add(CONTAINER, Theme.key_chat_outBubble, Theme.key_chat_outBubbleSelected,
                 Theme.key_windowBackgroundWhiteBlueButton, Theme.key_chat_inReactionButtonBackground,
-                Theme.key_groupcreate_spanBackground);
+                Theme.key_groupcreate_spanBackground, Theme.key_buttonNeutral);
         add(ON_CONTAINER, Theme.key_chat_messageTextOut, Theme.key_chat_outTimeText,
                 Theme.key_chat_outTimeSelectedText, Theme.key_chat_outAudioTitleText,
                 Theme.key_chat_outAudioPerformerText, Theme.key_chat_outAudioDurationText,
@@ -287,7 +293,8 @@ public final class ClientTheme {
                 Theme.key_chat_outSentCheckRead, Theme.key_chat_outSentCheckReadSelected,
                 Theme.key_chat_outSentCheck, Theme.key_chat_outSentCheckSelected,
                 Theme.key_chat_outTextSelectionCursor, Theme.key_chat_outReactionButtonText,
-                Theme.key_chat_inReactionButtonText, Theme.key_groupcreate_spanText);
+                Theme.key_chat_inReactionButtonText, Theme.key_groupcreate_spanText,
+                Theme.key_buttonNeutralText);
         add(TRACK, Theme.key_switchTrack, Theme.key_switchTrackBlue, Theme.key_switch2Track,
                 Theme.key_player_progressBackground, Theme.key_player_progressCachedBackground,
                 Theme.key_chats_unreadCounterMuted, Theme.key_dialogLineProgressBackground,

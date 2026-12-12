@@ -60,9 +60,18 @@ function initNav() {
     burger.setAttribute("aria-expanded", String(open));
     document.body.style.overflow = open ? "hidden" : "";
   };
+  const mobile = window.matchMedia("(max-width: 980px)");
+  mobile.addEventListener("change", (event) => {
+    if (!event.matches && nav.classList.contains("open")) setOpen(false);
+  });
   burger.addEventListener("click", () => setOpen(!nav.classList.contains("open")));
   nav.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => setOpen(false)));
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape") setOpen(false); });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && nav.classList.contains("open")) {
+      setOpen(false);
+      burger.focus();
+    }
+  });
 }
 
 /* ---------- Печать команды в терминале ---------- */
@@ -96,13 +105,14 @@ function initThemeToggle() {
   if (!btn) return;
   const label = document.querySelector("[data-theme-label]");
   const meta = document.querySelector('meta[name="theme-color"]');
-  const ORDER = ["gray", "purple", "red", "yellow"];
+  const ORDER = ["purple", "gray", "red", "yellow"];
+  const LABELS = { purple: "фиолетовый", gray: "серый", red: "красный", yellow: "жёлтый" };
 
   const apply = (theme) => {
     const root = document.documentElement;
     root.setAttribute("data-theme", theme);
-    if (label) label.textContent = theme;
-    btn.setAttribute("aria-label", `Сменить тему (сейчас ${theme})`);
+    if (label) label.textContent = LABELS[theme];
+    btn.setAttribute("aria-label", `Сменить тему (сейчас ${LABELS[theme]})`);
     if (meta) {
       const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
       if (bg) meta.setAttribute("content", bg);
@@ -114,7 +124,7 @@ function initThemeToggle() {
     }
   };
 
-  const current = () => document.documentElement.getAttribute("data-theme") || "gray";
+  const current = () => document.documentElement.getAttribute("data-theme") || "purple";
 
   // Синхронизируем подпись с темой, могшей прийти из localStorage до отрисовки
   apply(current());
@@ -129,7 +139,7 @@ function initThemeToggle() {
 function initChannelNotice() {
   const notice = document.getElementById("channel-notice");
   if (!notice) return;
-  const KEY = "lg-channel-notice-2.9";
+  const KEY = "lg-channel-notice-2.10.2";
   const WEEK = 7 * 24 * 60 * 60 * 1000;
 
   let dismissed = 0;
@@ -140,12 +150,21 @@ function initChannelNotice() {
   }
   if (dismissed && Date.now() - dismissed < WEEK) return;
 
+  const previousFocus = document.activeElement;
+  const background = Array.from(document.body.children).filter(
+    (element) => element !== notice && !element.inert
+  );
   let closed = false;
   const close = () => {
     if (closed) return;
     closed = true;
     notice.hidden = true;
     document.body.classList.remove("notice-open");
+    background.forEach((element) => { element.inert = false; });
+    const restoreFocus = previousFocus === document.body
+      ? document.querySelector(".header a[href]")
+      : previousFocus;
+    restoreFocus?.focus({ preventScroll: true });
     try {
       localStorage.setItem(KEY, String(Date.now()));
     } catch (e) {
@@ -154,10 +173,14 @@ function initChannelNotice() {
     document.removeEventListener("keydown", onKey);
   };
   const onKey = (e) => {
-    if (e.key === "Escape") close();
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    }
   };
 
   notice.hidden = false;
+  background.forEach((element) => { element.inert = true; });
   document.body.classList.add("notice-open");
   notice.querySelectorAll("[data-notice-close]").forEach((el) => {
     el.addEventListener("click", close);

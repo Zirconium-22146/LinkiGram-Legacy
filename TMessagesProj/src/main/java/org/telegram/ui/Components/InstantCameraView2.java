@@ -14,13 +14,10 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
-import android.graphics.ColorFilter;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.RectF;
-import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
-import android.text.TextPaint;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.TextureView;
@@ -36,7 +33,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.telegram.messenger.AndroidUtilities;
-import app.nimarkogram.messenger.camera.CameraLensSelector;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageReceiver;
@@ -60,7 +56,6 @@ import org.telegram.utils.recorder.round.RoundVideoSession;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
-import java.util.List;
 
 /** Telegram UI adapter for the standalone Camera2 round-video session. */
 public final class InstantCameraView2 extends InstantCameraViewBase {
@@ -71,7 +66,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private static final long UI_FRAME_FALLBACK_DELAY_NS = 70_000_000L;
     private static final long CAMERA_FLIP_MINIMUM_DURATION_MS = 580L;
 
-    private final InstantCameraView.Delegate delegate;
+    private final Delegate delegate;
     private final Theme.ResourcesProvider resourcesProvider;
     private final int currentAccount = UserConfig.selectedAccount;
     private final int recordingGuid;
@@ -84,9 +79,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private final BackupImageView textureOverlayView;
     private final LinearLayout buttonsLayout;
     private final FlashViews.ImageViewInvertable switchCameraButton;
-    private FlashViews.ImageViewInvertable lensButton;
-    private TextPaint lensTextPaint;
-    private CameraLensSelector.Lens activeLens;
     private final FlashViews.ImageViewInvertable flashButton;
     private final ImageView muteImageView;
     private final FlashViews flashViews;
@@ -106,6 +98,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
     private VideoEditedInfo videoEditedInfo;
     private SendOptions pendingSend;
     private boolean finishRequested;
+    /** The host destroyed the view while a send was finishing; the session completes detached. */
+    private boolean sendDetached;
     private AnimatorSet visibilityAnimator;
     private ValueAnimator zoomResetAnimator;
     private ValueAnimator cameraFlipAnimator;
@@ -155,7 +149,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     public InstantCameraView2(
             Context context,
-            InstantCameraView.Delegate delegate,
+            Delegate delegate,
             Theme.ResourcesProvider resourcesProvider,
             boolean isNewDesign
     ) {
@@ -267,16 +261,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
         // LinkiGram: camera module switcher (0.6x / 1.0x / 1.9x). Stays hidden until
         // the active camera reports more than one physical module.
-        lensButton = new FlashViews.ImageViewInvertable(context);
-        lensButton.setScaleType(ImageView.ScaleType.CENTER);
-        lensButton.setVisibility(View.GONE);
-        lensButton.setContentDescription("Camera lens");
-        buttonsLayout.addView(lensButton, LayoutHelper.createLinear(44, 44));
-        lensButton.setOnClickListener(view -> cycleLens());
-        lensTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        lensTextPaint.setTextAlign(Paint.Align.CENTER);
-        lensTextPaint.setTypeface(AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_MEDIUM));
-        lensTextPaint.setTextSize(dp(13));
 
         buttonIconSize = dp(isNewDesign ? 24 : 28);
         switchCameraDrawable = new RLottieDrawable(
@@ -352,11 +336,16 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         setRecordingUiFrameClockActive(false);
         cancelCameraFlipAnimation();
         if (zoomResetAnimator != null) zoomResetAnimator.cancel();
-        if (session != null) {
+        if (session != null && isSendFinishing()) {
+            // The output is still being produced: the session keeps finishing on its own and
+            // the message is sent from onCompleted, so neither the session nor the upload goes.
+            sendDetached = true;
+            session.release();
+        } else if (session != null) {
             session.release();
             session = null;
         }
-        if (upload != null) {
+        if (upload != null && !sendDetached) {
             upload.release(!sent);
             upload = null;
         }
@@ -413,6 +402,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 .setCameraResolution(SharedSettings.roundVideoCameraResolution.get())
                 .setFrameRate(SharedSettings.roundVideoFrameRate.get())
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
+                .setAppendOnlyOutput(secretChat)
                 .setListener(sessionListener)
                 .setOutputListener(upload)
                 .setScreenFlashController(this::setScreenFlashEnabled)
@@ -429,8 +419,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             visibilityAnimator.removeAllListeners();
             visibilityAnimator.cancel();
         }
-        PipRoundVideoView pipRoundVideoView = PipRoundVideoView.getInstance();
-        if (pipRoundVideoView != null) pipRoundVideoView.showTemporary(!open);
+        MediaController.getInstance().setRoundPipHidden(open);
         if (open && !opened) {
             cameraContainer.setTranslationX(0f);
             animationTranslationY = fromPaused ? 0f : getMeasuredHeight() * 0.5f;
@@ -551,6 +540,13 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         finishPendingSend();
     }
 
+    private boolean isSendFinishing() {
+        return pendingSend != null
+                && finishRequested
+                && session != null
+                && session.getStateInfo().getState() == RoundVideoSession.State.FINISHING;
+    }
+
     /** Finishes a requested send once the session can finish: PAUSING and RESUMING defer it. */
     private void finishPendingSend() {
         if (pendingSend == null || finishRequested || session == null || stateInfo == null) return;
@@ -565,6 +561,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
     @Override
     public void cancel(boolean byGesture) {
+        // A send that is already finishing is not cancelled by a late back press or gesture.
+        if (isSendFinishing()) return;
         // Refused once the result was delivered: the recording is being sent.
         if (session == null || !session.cancel()) return;
         pendingSend = null;
@@ -844,6 +842,12 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             FileLog.e(error);
             if (upload != null) upload.release(true);
             upload = null;
+            if (sendDetached) {
+                // The session releases itself on failure; nothing is left for the host.
+                sendDetached = false;
+                session = null;
+                return;
+            }
             MediaController.getInstance().requestRecordAudioFocus(false);
             if (startedNotificationSent) {
                 postRecordStopped(6);
@@ -951,6 +955,11 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (upload != null) upload.release(false);
         upload = null;
         MediaController.getInstance().requestRecordAudioFocus(false);
+        if (sendDetached) {
+            // Released by the session itself right after this completion callback.
+            sendDetached = false;
+            session = null;
+        }
     }
 
     private VideoEditedInfo createVideoEditedInfo(
@@ -980,82 +989,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             info.iv = uploadInfo.iv;
         }
         return info;
-    }
-
-    // LinkiGram: cycle through the physical camera modules and repaint the label.
-    private void cycleLens() {
-        if (session == null || !session.hasMultipleLenses()) return;
-        List<CameraLensSelector.Lens> lenses = session.getAvailableLenses();
-        CameraLensSelector.Lens next = CameraLensSelector.next(lenses, session.getActiveLens());
-        if (next != null && session.setLens(next)) {
-            activeLens = next;
-            updateLensButton();
-        }
-    }
-
-    private void updateLensButton() {
-        if (lensButton == null || session == null) return;
-        List<CameraLensSelector.Lens> lenses = session.getAvailableLenses();
-        if (!CameraLensSelector.hasMultipleLenses(lenses)) {
-            if (lensButton.getVisibility() != View.GONE) {
-                lensButton.setVisibility(View.GONE);
-            }
-            return;
-        }
-        CameraLensSelector.Lens lens = session.getActiveLens();
-        if (lens == null) lens = activeLens;
-        if (lens == null) return;
-        activeLens = lens;
-        lensButton.setImageDrawable(new LensLabelDrawable(
-                CameraLensSelector.labelFor(lens.factor), lensTextPaint, dp(22)));
-        if (lensButton.getVisibility() != View.VISIBLE) {
-            lensButton.setVisibility(View.VISIBLE);
-        }
-    }
-
-    /** Draws the lens label, e.g. 0.6x / 1x / 1.9x, centred in the button. */
-    private final class LensLabelDrawable extends Drawable {
-        private final String label;
-        private final TextPaint paint;
-        private final int size;
-
-        LensLabelDrawable(String label, TextPaint paint, int size) {
-            this.label = label;
-            this.paint = paint;
-            this.size = size;
-        }
-
-        @Override
-        public void draw(@NonNull Canvas canvas) {
-            paint.setColor(Color.WHITE);
-            Paint.FontMetrics fm = paint.getFontMetrics();
-            canvas.drawText(label, size / 2f, size / 2f - (fm.ascent + fm.descent) / 2f, paint);
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
-        }
-
-        @Override
-        public void setColorFilter(@Nullable ColorFilter colorFilter) {
-            paint.setColorFilter(colorFilter);
-        }
-
-        @Override
-        public int getOpacity() {
-            return android.graphics.PixelFormat.TRANSLUCENT;
-        }
-
-        @Override
-        public int getIntrinsicWidth() {
-            return size;
-        }
-
-        @Override
-        public int getIntrinsicHeight() {
-            return size;
-        }
     }
 
     private void switchCamera() {
@@ -1115,10 +1048,6 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 && capabilities.getFlashType() != RoundVideoSession.FlashType.NONE);
         updateFlashIcon();
         // LinkiGram: the lens button only exists on cameras with several modules.
-        if (lensButton != null) {
-            lensButton.setEnabled(cameraControls);
-            updateLensButton();
-        }
     }
 
     private void togglePreviewMuted() {

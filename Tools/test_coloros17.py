@@ -38,16 +38,29 @@ def main():
         "android/graphics/PorterDuff.java": "package android.graphics; public class PorterDuff {public enum Mode {MULTIPLY}}",
         "android/graphics/PorterDuffColorFilter.java": "package android.graphics; public class PorterDuffColorFilter {public final int color;public PorterDuffColorFilter(int c,PorterDuff.Mode m){color=c;}}",
         "android/content/Context.java": "package android.content; public class Context { public static int seed=0xFF008577; public int getColor(int id){return seed;} }",
-        "android/os/Build.java": "package android.os; public class Build {public static class VERSION {public static int SDK_INT=35;} public static class VERSION_CODES {public static final int S=31;} }",
+        "android/os/Build.java": "package android.os; public class Build {public static class VERSION {public static int SDK_INT=35;} public static class VERSION_CODES {public static final int S=31,TIRAMISU=33;} }",
+        "android/view/Gravity.java": "package android.view; public class Gravity {public static final int TOP=48;}",
+        "android/graphics/Color.java": """package android.graphics; public class Color {
+ public static final int BLACK=0xff000000,WHITE=0xffffffff;
+ public static void colorToHSV(int c,float[] hsv){java.awt.Color.RGBtoHSB((c>>16)&255,(c>>8)&255,c&255,hsv);hsv[0]*=360;}
+ public static int HSVToColor(float[] hsv){return java.awt.Color.HSBtoRGB(hsv[0]/360,hsv[1],hsv[2]);}
+}""",
+        "androidx/core/graphics/ColorUtils.java": """package androidx.core.graphics; public class ColorUtils {
+ public static int blendARGB(int a,int b,float t){int r=0;for(int s:new int[]{0,8,16,24})r|=((int)(((a>>>s)&255)*(1-t)+((b>>>s)&255)*t))<<s;return r;}
+ public static double calculateLuminance(int c){double[] v=new double[3];for(int i=0;i<3;i++){double x=((c>>(16-i*8))&255)/255.0;v[i]=x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);}return .2126*v[0]+.7152*v[1]+.0722*v[2];}
+}""",
+        "android/graphics/drawable/LayerDrawable.java": "package android.graphics.drawable; public class LayerDrawable extends Drawable {public LayerDrawable(Drawable[] d){} public void setLayerGravity(int i,int g){} public void setLayerHeight(int i,int h){} public void setLayerInset(int i,int l,int t,int r,int b){} }",
+        "org/telegram/messenger/SharedConfig.java": "package org.telegram.messenger; public class SharedConfig {public static final int PERFORMANCE_CLASS_LOW=0; public static int getDevicePerformanceClass(){return 1;}}",
+        "org/telegram/messenger/LiteMode.java": "package org.telegram.messenger; public class LiteMode {public static final int FLAG_LIQUID_GLASS=1; public static boolean isPowerSaverApplied(){return false;} public static boolean isEnabled(int flag){return false;}}",
         "android/R.java": "package android; public class R {public static class color {" + "".join(f"public static final int {k}={i+1};" for i,k in enumerate(system_colors)) + "}}",
         "android/graphics/Rect.java": "package android.graphics; public class Rect {public int left,top,right,bottom;}",
         "android/graphics/drawable/Drawable.java": "package android.graphics.drawable; import android.graphics.Rect; public class Drawable {public static int filterColor; public void setColorFilter(android.graphics.PorterDuffColorFilter f){filterColor=f.color;} public boolean getPadding(Rect p){p.left=p.top=p.right=p.bottom=4;return true;}}",
-        "android/graphics/drawable/GradientDrawable.java": "package android.graphics.drawable; public class GradientDrawable extends Drawable {public static int baseColor,tintColor;public void setColor(int c){baseColor=c;} public void setTint(int c){tintColor=c;} public void setCornerRadius(float r){} public void setCornerRadii(float[] r){} public void setStroke(int w,int c){} }",
+        "android/graphics/drawable/GradientDrawable.java": "package android.graphics.drawable; public class GradientDrawable extends Drawable {public enum Orientation {TOP_BOTTOM} public void setOrientation(Orientation orientation){} public void setColors(int[] colors){} public static int baseColor,tintColor;public void setColor(int c){baseColor=c;} public void setTint(int c){tintColor=c;} public void setCornerRadius(float r){} public void setCornerRadii(float[] r){} public void setStroke(int w,int c){} }",
         "android/graphics/drawable/InsetDrawable.java": "package android.graphics.drawable; import android.graphics.Rect; public class InsetDrawable extends Drawable {int l,t,r,b;public InsetDrawable(Drawable d,int l,int t,int r,int b){this.l=l;this.t=t;this.r=r;this.b=b;} public boolean getPadding(Rect p){p.left=l;p.top=t;p.right=r;p.bottom=b;return true;}}",
         "android/util/SparseIntArray.java": "package android.util; public class SparseIntArray {java.util.Map<Integer,Integer> m=new java.util.HashMap<>();public void put(int k,int v){m.put(k,v);}public int get(int k,int d){return m.getOrDefault(k,d);}}",
         "org/telegram/messenger/AndroidUtilities.java": "package org.telegram.messenger; public class AndroidUtilities {public static int dp(float n){return (int)n;}}",
         "org/telegram/messenger/ApplicationLoader.java": "package org.telegram.messenger; public class ApplicationLoader {public static android.content.Context applicationContext=new android.content.Context();}",
-        "org/telegram/ui/ActionBar/Theme.java": "package org.telegram.ui.ActionBar; public class Theme {public static boolean dark;public static boolean isCurrentThemeDark(){return dark;}public static int multAlpha(int c,float a){return (c & 0xffffff) | (Math.round((c >>> 24)*a) << 24);}" + "".join(f"public static final int {k}={i+1};" for i,k in enumerate(keys)) + "}",
+        "org/telegram/ui/ActionBar/Theme.java": "package org.telegram.ui.ActionBar; public class Theme {public static int getColor(int key){return 0;} public static boolean dark;public static boolean isCurrentThemeDark(){return dark;}public static int multAlpha(int c,float a){return (c & 0xffffff) | (Math.round((c >>> 24)*a) << 24);}" + "".join(f"public static final int {k}={i+1};" for i,k in enumerate(keys)) + "}",
         "app/nimarkogram/messenger/NimarkoConfig.java": """package app.nimarkogram.messenger;
 public class NimarkoConfig {
  public static boolean disableDividers=false;
@@ -59,6 +72,7 @@ public class NimarkoConfig {
   java.util.Map<String,Integer> ints=new java.util.HashMap<>();
   public int getInt(String k,int d){return ints.getOrDefault(k,d);}
   public Pref putInt(String k,int v){ints.put(k,v);return this;}
+  public Pref remove(String k){ints.remove(k);return this;}
   public Pref edit(){return this;} public Pref putBoolean(String k,boolean v){m.put(k,v);return this;}
   public void apply(){}
  }
@@ -124,7 +138,37 @@ public class Check {
   check(ClientTheme.color(ClientTheme.PRIMARY)!=systemPrimary,"custom seed changes Material palette");
   LinkiGramYouTheme.setSeedColor(0);
   check(ClientTheme.color(ClientTheme.PRIMARY)==systemPrimary,"reset restores system palette");
-  check(ClientTheme.resolveColor(-500,original)==original,"unmapped content colors preserved");
+  // per role colour overrides layered on top of the seeded palette
+  Theme.dark=false;
+  int baseSurface=ClientTheme.color(ClientTheme.SURFACE);
+  int basePrimaryLight=ClientTheme.color(ClientTheme.PRIMARY);
+  check(!LinkiGramYouTheme.hasRoleOverride(LinkiGramYouTheme.CUSTOM_OUT_BUBBLE,false),"no override by default");
+  LinkiGramYouTheme.setRoleOverride(ClientTheme.SURFACE,false,0xFF123456);
+  check(ClientTheme.color(ClientTheme.SURFACE)==0xFF123456,"surface override applies");
+  check(LinkiGramYouTheme.getRoleOverride(ClientTheme.SURFACE,false)==0xFF123456,"surface override persists");
+  check(baseSurface!=0xFF123456,"surface override changes the palette");
+  LinkiGramYouTheme.setRoleOverride(ClientTheme.PRIMARY,true,0xFF00AA66);
+  Theme.dark=true;
+  check(ClientTheme.color(ClientTheme.PRIMARY)==0xFF00AA66,"dark primary override applies");
+  Theme.dark=false;
+  check(ClientTheme.color(ClientTheme.PRIMARY)==basePrimaryLight,"light primary unaffected by dark override");
+  int bubbleBefore=LinkiGramYouTheme.resolveMessageColor(Theme.key_chat_outBubble,false,LinkiGramYouTheme.paletteSeed());
+  LinkiGramYouTheme.setRoleOverride(LinkiGramYouTheme.CUSTOM_OUT_BUBBLE,false,0xFF404040);
+  check(LinkiGramYouTheme.resolveMessageColor(Theme.key_chat_outBubble,false,LinkiGramYouTheme.paletteSeed())==0xFF404040,"outgoing bubble override applies");
+  check(LinkiGramYouTheme.resolveMessageColor(Theme.key_chat_inBubble,false,LinkiGramYouTheme.paletteSeed())!=0xFF404040,"incoming bubble untouched");
+  check(bubbleBefore!=0xFF404040,"bubble override changes bubble colour");
+  LinkiGramYouTheme.clearRoleOverride(LinkiGramYouTheme.CUSTOM_OUT_BUBBLE,false);
+  check(!LinkiGramYouTheme.hasRoleOverride(LinkiGramYouTheme.CUSTOM_OUT_BUBBLE,false),"single override cleared");
+  LinkiGramYouTheme.setRoleOverride(ClientTheme.CONTAINER,false,0xFF334455);
+  LinkiGramYouTheme.clearRoleOverrides();
+  check(!LinkiGramYouTheme.hasRoleOverride(ClientTheme.SURFACE,false),"all overrides cleared (surface)");
+  check(!LinkiGramYouTheme.hasRoleOverride(ClientTheme.CONTAINER,false),"all overrides cleared (container)");
+  Theme.dark=true;
+  check(!LinkiGramYouTheme.hasRoleOverride(ClientTheme.PRIMARY,true),"all overrides cleared (dark primary)");
+  Theme.dark=false;
+  check(ClientTheme.color(ClientTheme.SURFACE)==baseSurface,"palette restored after reset");
+  check(ClientTheme.color(ClientTheme.PRIMARY)==basePrimaryLight,"primary restored after reset");
+  check(LinkiGramYouTheme.resolveColor(-500,original)==original,"unmapped content colors preserved");
   ColorOs17Theme.setEnabled(true);
   android.graphics.drawable.Drawable base=new android.graphics.drawable.Drawable();
   android.graphics.Rect p=new android.graphics.Rect();

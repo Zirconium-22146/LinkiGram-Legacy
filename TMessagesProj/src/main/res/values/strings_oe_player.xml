@@ -15,7 +15,7 @@
     <string name="OEPlayerClassic">Classic player</string>
     <string name="OEPlayerOnlineLyrics">Online lyrics</string>
     <string name="OEPlayerNoLyricsTitle">No lyrics in the file</string>
-    <string name="OEPlayerNoLyricsText">You can search LRCLIB and lrcmux for lyrics. The track name will be sent over the internet.</string>
+    <string name="OEPlayerNoLyricsText">Online search sends the song title, artist, album and duration, when available, to third-party lyrics services.</string>
     <string name="OEPlayerFindLyrics">Search online</string>
     <string name="OEPlayerLyricsSearching">Searching for lyrics…</string>
     <string name="OEPlayerLyricsNotFound">Lyrics not found</string>
@@ -55,4 +55,12 @@
     <string name="OEPlayerDownloadDone">Saved for offline</string>
     <string name="OEPlayerDownloadFailed">Couldn\'t download the track</string>
     <string name="OEPlayerDownloadExists">Already available offline</string>
+    <string name="OEPlayerSourceWords">Word-synced · %1$s</string>
+    <string name="OEPlayerSourceSyllables">Syllable-synced · %1$s</string>
+    <string name="OEPlayerSourceCharacters">Character-synced · %1$s</string>
+    <string name="OEPlayerLyricsAttribution">Open lyrics source</string>
+    <string name="OEPlayerExitLyrics">Close lyrics</string>
+    <string name="OEPlayerFollowLyrics">Current line</string>
+    <string name="OEPlayerShowDuration">Show total duration</string>
+    <string name="OEPlayerShowRemaining">Show time remaining</string>
 </resources>

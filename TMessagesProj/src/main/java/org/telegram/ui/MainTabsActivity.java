@@ -1064,6 +1064,11 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         return null;
     }
 
+    /** [NEWS-PREVIEW] A tab (News) hides the tab bar while its preview stands over the blurred screen. */
+    public void setTabsVisibleByTab(boolean visible) {
+        animatorTabsVisible.setValue(visible, true);
+    }
+
     public DialogsActivity getDialogsActivity() {
         return dialogsActivity;
     }
@@ -1166,6 +1171,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         default void onParentScrollToTop() {
 
+        }
+
+        /** Called when the page becomes the one the parent tabs show (News keeps its place then). */
+        default void onParentTabAppear() {
+
+        }
+
+        /** Theme key of the page's own background, used by the tab bar's glass. */
+        default int getTabGlassBackgroundKey() {
+            return Theme.key_windowBackgroundGray;
         }
 
         default GlassSourceRenderNode getGlassSource() {

@@ -1,0 +1,21 @@
+diff --git a/Telegram/SourceFiles/data/data_peer_values.cpp b/Telegram/SourceFiles/data/data_peer_values.cpp
+index d43652e..d200d5b 100644
+--- a/Telegram/SourceFiles/data/data_peer_values.cpp
++++ b/Telegram/SourceFiles/data/data_peer_values.cpp
+@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "data/data_peer_values.h"
+ 
++#include "linkigram/features.h"
+ #include "lang/lang_keys.h"
+ #include "data/data_channel.h"
+ #include "data/data_chat.h"
+@@ -498,7 +499,7 @@ QString OnlineText(Data::LastseenStatus status, TimeId now) {
+ 		return tr::lng_status_lastseen_minutes(tr::now, lt_count, minutes);
+ 	}
+ 	const auto hours = (now - till) / 3600;
+-	if (hours < 12) {
++	if (hours < (LinkiGram::RelativeLastSeen() ? 24 : 12)) {
+ 		return tr::lng_status_lastseen_hours(tr::now, lt_count, hours);
+ 	}
+ 	const auto onlineFull = base::unixtime::parse(till);

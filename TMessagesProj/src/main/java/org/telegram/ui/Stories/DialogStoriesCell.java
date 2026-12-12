@@ -962,8 +962,13 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             titleView.setTranslationY(bottomY - barOffset + dp(14) - offset + dp(FAKE_TOP_PADDING) - dp(6) * subtitleOverlayContainer.getTotalVisibility());
             int cellWidth = dp(72);
             lastViewRight += -cellWidth + getAvatarRight(cellWidth, collapsedProgress) + dp(12);
-            titleView.setTranslationX(lastViewRight);
-            titleView.getDrawable().setRightPadding(lastViewRight - dp(12) + actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress);
+            final boolean materialNav = app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled();
+            final View backButton = actionBar.getBackButton();
+            final float titleX = lastViewRight + titleLeftOffset;
+            final float safeTitleX = materialNav && backButton != null && backButton.getVisibility() == View.VISIBLE
+                    ? Math.max(titleX, backButton.getX() + backButton.getWidth() + dp(8)) : titleX;
+            titleView.setTranslationX(safeTitleX);
+            titleView.getDrawable().setRightPadding(safeTitleX - dp(12) + actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress);
 
             telegramLogoView.setTranslationX(titleView.getTranslationX() + dp(1));
             telegramLogoView.setTranslationY(bottomY - barOffset + dp(14 + FAKE_TOP_PADDING + 4.333f) + translationOffset /*titleView.getTranslationY() + dpf2(37.33f)*/);
@@ -1332,6 +1337,13 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
     }
 
     EllipsizeSpanAnimator ellipsizeSpanAnimator = new EllipsizeSpanAnimator(this);
+
+    public float titleLeftOffset = 0f;
+
+    public void setTitleLeftOffset(float offset) {
+        titleLeftOffset = offset;
+        invalidate();
+    }
 
     public void setTitleOverlayText(String titleOverlayText, int textId) {
         final CharSequence subtitleToSet;

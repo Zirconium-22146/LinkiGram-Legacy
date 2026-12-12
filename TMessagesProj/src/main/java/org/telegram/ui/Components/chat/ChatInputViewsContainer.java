@@ -18,6 +18,9 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.R;
+import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.blur3.BlurredBackgroundWithFadeDrawable;
@@ -33,6 +36,36 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
 
     private WindowInsetsProvider windowInsetsProvider;
 
+    /**
+     * Поле ввода сверху вместо низа. Читаем один раз при создании: менять
+     * сторону у живого чата нельзя — половина размеров уже посчитана от той,
+     * что была. Настройка применяется к следующему открытому чату.
+     */
+    private final boolean inputOnTop = app.nimarkogram.messenger.margy.MargyConfig.inputOnTop();
+
+    /** Сколько занято сверху (шапка, закреплённые, вкладки тем); сообщает чат. */
+    private float chatTopInset;
+
+    public void setChatTopInset(float value) {
+        if (chatTopInset != value) {
+            chatTopInset = value;
+            checkViewsPositions();
+            invalidate();
+        }
+    }
+
+    private int topOffset() {
+        if (chatTopInset > 0) {
+            return Math.round(chatTopInset);
+        }
+        return AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight();
+    }
+
+    /** Стоит ли поле сверху — нужно снаружи, чтобы посчитать отступы списка. */
+    public boolean isInputOnTop() {
+        return inputOnTop;
+    }
+
     private final View fadeView;
     private final FrameLayout inputIslandBubbleContainer;
     private final FrameLayout inAppKeyboardBubbleContainer;
@@ -42,7 +75,8 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
 
         inputIslandBubbleContainer = new FrameLayout(context);
         addView(inputIslandBubbleContainer,
-            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM));
+            LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                inputOnTop ? Gravity.TOP : Gravity.BOTTOM));
 
         inAppKeyboardBubbleContainer = new FrameLayout(context) {
             @Override
@@ -76,12 +110,24 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
 
 
     public boolean drawInputBackground = true;
+
+    /** [DICTATION] draws the listening / enhancing glow right above the input island's glass. */
+    public interface IslandDrawer {
+        void draw(Canvas canvas, Rect island);
+    }
+
+    public IslandDrawer dictationDrawer; // [DICTATION]
+    public IslandDrawer voiceRimDrawer; // [VOICE-RIM-WAVES] Night: the recording's light pulses along the island's rim
+    public IslandDrawer aiGlowDrawer; // [AI-ALWAYS] subtle Night glint around the island while the AI rewrite runs
     public BlurredBackgroundDrawable blurredBackgroundDrawable;
     private BlurredBackgroundDrawable underKeyboardBackgroundDrawable;
     public void setInputIslandBubbleDrawable(BlurredBackgroundDrawable drawable) {
         blurredBackgroundDrawable = drawable;
         blurredBackgroundDrawable.setPadding(dp(7));
         blurredBackgroundDrawable.setRadius(dp(INPUT_BUBBLE_RADIUS));
+        blurredBackgroundDrawable.setLiquidGlassMaterial(R.raw.main_tabs_glass_shader);
+        blurredBackgroundDrawable.setThickness(dp(14));
+        blurredBackgroundDrawable.setIntensity(1f);
     }
 
     /**
@@ -217,14 +263,12 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     }
 
     private void checkViewsPositions() {
-        final float islandTranslation = -maxBottomInset - dp(INPUT_BUBBLE_BOTTOM);
-        if (inputIslandBubbleContainer.getTranslationY() != islandTranslation) {
-            inputIslandBubbleContainer.setTranslationY(islandTranslation);
-        }
-        final float keyboardTranslation = inAppKeyboardBubbleContainer.getMeasuredHeight() - imeBottomInset;
-        if (inAppKeyboardBubbleContainer.getTranslationY() != keyboardTranslation) {
-            inAppKeyboardBubbleContainer.setTranslationY(keyboardTranslation);
-        }
+        // Сверху остров стоит на месте: клавиатура растёт снизу и его не
+        // трогает. Снизу он всё это время уезжал вверх на высоту клавиатуры.
+        inputIslandBubbleContainer.setTranslationY(inputOnTop
+            ? topOffset() + dp(INPUT_BUBBLE_BOTTOM)
+            : -maxBottomInset - dp(INPUT_BUBBLE_BOTTOM));
+        inAppKeyboardBubbleContainer.setTranslationY(inAppKeyboardBubbleContainer.getMeasuredHeight() - imeBottomInset);
     }
 
 
@@ -272,6 +316,9 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     }
 
     public float getInputBubbleBottom() {
+        if (inputOnTop) {
+            return topOffset() + dp(INPUT_BUBBLE_BOTTOM) + inputBubbleHeight;
+        }
         return getMeasuredHeight() - maxBottomInset - dp(INPUT_BUBBLE_BOTTOM);
     }
 
@@ -301,7 +348,9 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             );
         }
 
-        final int blurTop = getMeasuredHeight() - currentBlurredHeight;
+        final int blurTop = inputOnTop
+            ? topOffset() + dp(INPUT_BUBBLE_BOTTOM)
+            : getMeasuredHeight() - currentBlurredHeight;
 
         if (plainPanel) {
             // Сплошная панель от верха поля ввода до низа экрана, без скруглений.
@@ -388,12 +437,27 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         invalidate();
     }
 
+    private int inputBubbleBaseAlpha = 255;
+    private float inputBubbleExtraAlpha = 1f;
+
+    /** Extra multiplier for the input island (New Voice preview splits it into separate islands). */
+    public void setInputBubbleExtraAlpha(float extraAlpha) {
+        if (inputBubbleExtraAlpha != extraAlpha) {
+            inputBubbleExtraAlpha = extraAlpha;
+            if (blurredBackgroundDrawable != null) {
+                blurredBackgroundDrawable.setAlpha((int) (inputBubbleBaseAlpha * inputBubbleExtraAlpha));
+            }
+            invalidate();
+        }
+    }
+
     public void setInputBubbleAlpha(int alpha) {
         if (plainPanelPaint.getAlpha() != alpha) {
             plainPanelPaint.setAlpha(alpha);
         }
+        inputBubbleBaseAlpha = alpha;
         if (blurredBackgroundDrawable != null) {
-            blurredBackgroundDrawable.setAlpha(alpha);
+            blurredBackgroundDrawable.setAlpha((int) (alpha * inputBubbleExtraAlpha));
         }
     }
 

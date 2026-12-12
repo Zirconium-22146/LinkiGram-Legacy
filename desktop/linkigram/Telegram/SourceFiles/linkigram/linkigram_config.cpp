@@ -11,11 +11,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QFile>
 #include <QtCore/QJsonDocument>
+#include <QtCore/QSaveFile>
 
 namespace LinkiGram {
 namespace {
 
 constexpr auto kFileName = "tdata/linkigram.json";
+
+bool WriteSettings(const QString &path, const QJsonObject &values) {
+	auto file = QSaveFile(path);
+	const auto bytes = QJsonDocument(values).toJson();
+	return file.open(QIODevice::WriteOnly)
+		&& file.write(bytes) == bytes.size()
+		&& file.commit();
+}
 
 } // namespace
 
@@ -36,16 +45,22 @@ QString Config::path() {
 	return filePath();
 }
 
-void Config::import(const QString &fromFile) {
+bool Config::exportTo(const QString &path) const {
+	return WriteSettings(path, _values);
+}
+
+bool Config::import(const QString &fromFile) {
 	auto file = QFile(fromFile);
 	if (!file.open(QIODevice::ReadOnly)) {
-		return;
+		return false;
 	}
 	const auto document = QJsonDocument::fromJson(file.readAll());
-	if (document.isObject()) {
-		_values = document.object();
-		save();
+	file.close();
+	if (!document.isObject() || !WriteSettings(filePath(), document.object())) {
+		return false;
 	}
+	_values = document.object();
+	return true;
 }
 
 void Config::load() {
@@ -60,11 +75,7 @@ void Config::load() {
 }
 
 void Config::save() const {
-	auto file = QFile(filePath());
-	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-		return;
-	}
-	file.write(QJsonDocument(_values).toJson());
+	WriteSettings(filePath(), _values);
 }
 
 bool Config::getBool(const QString &key, bool fallback) const {
@@ -73,7 +84,7 @@ bool Config::getBool(const QString &key, bool fallback) const {
 }
 
 void Config::setBool(const QString &key, bool value) {
-	if (getBool(key) == value && _values.contains(key)) {
+	if (_values.value(key) == QJsonValue(value)) {
 		return;
 	}
 	_values.insert(key, value);
@@ -82,11 +93,11 @@ void Config::setBool(const QString &key, bool value) {
 
 int Config::getInt(const QString &key, int fallback) const {
 	const auto value = _values.value(key);
-	return value.isDouble() ? value.toInt() : fallback;
+	return value.isDouble() ? value.toInt(fallback) : fallback;
 }
 
 void Config::setInt(const QString &key, int value) {
-	if (getInt(key) == value && _values.contains(key)) {
+	if (_values.value(key) == QJsonValue(value)) {
 		return;
 	}
 	_values.insert(key, value);
@@ -99,7 +110,7 @@ QString Config::getString(const QString &key, const QString &fallback) const {
 }
 
 void Config::setString(const QString &key, const QString &value) {
-	if (getString(key) == value && _values.contains(key)) {
+	if (_values.value(key) == QJsonValue(value)) {
 		return;
 	}
 	_values.insert(key, value);

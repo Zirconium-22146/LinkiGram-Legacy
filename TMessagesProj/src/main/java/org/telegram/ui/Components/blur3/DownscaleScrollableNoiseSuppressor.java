@@ -14,6 +14,8 @@ import android.os.Build;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
+import app.nimarkogram.messenger.appearance.ClientTheme;
+
 import org.telegram.messenger.LiteMode;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.utils.RenderNodeEffects;
@@ -29,6 +31,7 @@ public class DownscaleScrollableNoiseSuppressor {
     public final boolean isLiquidGlassEnabled;
     public final boolean allowNoiseSuppress;
     private final boolean simpleMode;
+    private final boolean refractiveCapture;
     private final int k;
 
     public DownscaleScrollableNoiseSuppressor() {
@@ -37,6 +40,7 @@ public class DownscaleScrollableNoiseSuppressor {
 
     public DownscaleScrollableNoiseSuppressor(boolean simple, boolean allowNoiseSuppress) {
         isLiquidGlassEnabled = LiteMode.isEnabled(LiteMode.FLAG_LIQUID_GLASS);
+        refractiveCapture = ClientTheme.glassRefractionEnabled();
         simpleMode = simple;
         k = isLiquidGlassEnabled || allowNoiseSuppress ? 1 : 8; // 1
 
@@ -426,14 +430,16 @@ public class DownscaleScrollableNoiseSuppressor {
 
         private SourcePart() {
             if (isLiquidGlassEnabled) {
+                final int glassScale = refractiveCapture ? 2 : 4;
+                final float glassRadius = dpf2(refractiveCapture ? 3f : 6f);
                 if (simpleMode) {
                     renderNodesForGlass = new DownscaledRenderNode("glass", 0, true);
-                    renderNodesForGlass.setScale(4, 4);
-                    renderNodesForGlass.setPrimaryEffectBlur(dpf2(6f), RenderNodeEffects.getSaturationX3RenderEffect());
+                    renderNodesForGlass.setScale(glassScale, glassScale);
+                    renderNodesForGlass.setPrimaryEffectBlur(glassRadius, RenderNodeEffects.getSaturationX3RenderEffect());
                 } else {
                     renderNodesForGlass = new DownscaledRenderNode("glass", 1, true);
-                    renderNodesForGlass.setScale(4, 4);
-                    renderNodesForGlass.setPrimaryEffectBlur(dpf2(6f));
+                    renderNodesForGlass.setScale(glassScale, glassScale);
+                    renderNodesForGlass.setPrimaryEffectBlur(glassRadius);
                     renderNodesForGlass.setSecondaryEffect(0, RenderNodeEffects.getSaturationX3RenderEffect());
                 }
                 renderNodesForBlur = new DownscaledRenderNode("blur", 0);

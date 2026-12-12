@@ -1682,18 +1682,20 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
         super.onMeasure(widthSpec, heightSpec);
+        measureFastScroll();
+        touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+    }
+
+    private void measureFastScroll() {
         if (fastScroll != null && fastScroll.getLayoutParams() != null) {
             int topPadding = fastScroll.usePadding ? getPaddingTop() : fastScroll.topOffset;
             int height = getMeasuredHeight() - topPadding - getPaddingBottom();
             fastScroll.getLayoutParams().height = height;
             fastScroll.measure(MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(132), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
         }
-        touchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
     }
 
-    @Override
-    protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        super.onLayout(changed, l, t, r, b);
+    private void layoutFastScroll(int t) {
         if (fastScroll != null) {
             selfOnLayout = true;
             int topPadding = fastScroll.usePadding ? getPaddingTop() : fastScroll.topOffset;
@@ -1706,6 +1708,25 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
             }
             selfOnLayout = false;
         }
+    }
+
+    /**
+     * The fast scroll is measured and laid out again for its {@link FastScroll#topOffset} as it is now, without a layout
+     * of the list (an offset that follows something moving, on every frame).
+     */
+    public void relayoutFastScroll() {
+        if (fastScroll == null || getMeasuredHeight() == 0) {
+            return;
+        }
+        measureFastScroll();
+        layoutFastScroll(getTop());
+        fastScroll.invalidate();
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        layoutFastScroll(t);
         checkSection(false);
         if (pendingHighlightPosition != null) {
             highlightRowInternal(pendingHighlightPosition, 700, false);
@@ -3577,6 +3598,11 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     }
 
     int getSectionColorForDecoration() {
+        if (app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()) {
+            // Yougram settings: lifted container cards over the darker page background.
+            return app.nimarkogram.messenger.appearance.ClientTheme.color(
+                    app.nimarkogram.messenger.appearance.ClientTheme.SURFACE_HIGH);
+        }
         return Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider);
     }
 
@@ -3627,7 +3653,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                         if (first) outRect.top = enableTopPadding ? padding : dp(4);
                         if (last) outRect.bottom = padding;
                         if (!first && this.parent.materialSegments() && this.parent.sectionNeighbor(view, -1)
-                                && !(app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled() || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled())) {
+                                && !app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()) {
                             outRect.top += dp(2);
                         }
                     }
@@ -3665,7 +3691,18 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
     private final float[] materialCorners = new float[8];
     private void materialCorners(View view) {
         boolean above = sectionNeighbor(view, -1), below = sectionNeighbor(view, 1);
-        if (app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled() || app.nimarkogram.messenger.appearance.Material3Theme.isEnabled()) {
+        if (app.nimarkogram.messenger.appearance.LinkiGramYouTheme.isEnabled()) {
+            // Yougram settings groups: a 28dp outer edge that morphs into an
+            // 8dp inner join, with a 2dp gap between the segments.
+            float outer = dp(app.nimarkogram.messenger.appearance.LinkiGramYouTheme.LARGE_SHAPE_DP);
+            float inner = dp(app.nimarkogram.messenger.appearance.LinkiGramYouTheme.SMALL_SHAPE_DP);
+            float top = above ? inner : outer;
+            float bottom = below ? inner : outer;
+            for (int i = 0; i < 4; i++) materialCorners[i] = top;
+            for (int i = 4; i < 8; i++) materialCorners[i] = bottom;
+            return;
+        }
+        if (app.nimarkogram.messenger.appearance.ColorOs17Theme.isEnabled()) {
             float top = above ? 0 : dp(20);
             float bottom = below ? 0 : dp(20);
             for (int i = 0; i < 4; i++) materialCorners[i] = top;

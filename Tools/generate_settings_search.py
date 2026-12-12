@@ -14,6 +14,7 @@ names=['Main','General','Appearance','Chats','Camera','Privacy','AyuMoments','Me
        'Experimental','NimarkoTextAnim','Background','MessageMenuItems','DialogsMenuItems','Drawer']
 specs=[(PREF+n+'PreferencesActivity.java',None,None) for n in names]
 specs += [(PREF+'ScreenAppearanceActivity.java','LF_DrawerStyle','new ScreenAppearanceActivity("drawer")'),
+          (PREF+'LinkiAboutActivity.java',None,None),
           ('app/exteraless/ai/ui/AiSettingsActivity.java','OEAiTitle','new app.exteraless.ai.ui.AiSettingsActivity()'),
           ('app/nimarkogram/messenger/infocards/preferences/InfoCardsPreferencesActivity.java',None,None),
           ('app/nimarkogram/messenger/wsbypass/preferences/WsBypassPreferencesActivity.java',None,None)]
@@ -23,6 +24,7 @@ sections=[('MessageMenuPreferencesActivity','CP_MessageMenu'),
           ('MessageMenuOrderPreferencesActivity','NM_Menu_Reorder'),
           ('MessagesAndProfilesPreferencesActivity','CP_ProfileReplyBackground'),
           ('DialogsMenuOrderPreferencesActivity','NM_Menu_Reorder'),
+          ('DrawerMenuOrderPreferencesActivity','NM_Drawer_Reorder'),
           ('IconPackSelectorActivity','AP_IconReplacements')]
 def cleaned(s):
  return re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*[\s\S]*?\*/',lambda m:' '*len(m[0]),s)

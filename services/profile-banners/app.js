@@ -75,7 +75,7 @@ function createService(config, telegram, botUsername) {
     const used = store.get('SELECT COALESCE(SUM(input_bytes+output_bytes),0) AS bytes FROM submissions').bytes;
     const pending = store.get("SELECT COUNT(*) AS n FROM submissions WHERE status IN ('pending','processing')").n;
     const disk = fs.statfsSync(config.dataDir);
-    if (used + (receiving + 1) * config.maxUpload + 1024 * 1024 > config.maxStorage || pending >= config.maxPending
+    if (used + (receiving + 1) * config.maxUpload + 1024 * 1024 > config.maxStorage || pending + receiving >= config.maxPending
         || disk.bavail * disk.bsize < config.maxUpload + 32 * 1024 * 1024) {
       throw new HttpError(507, 'На сервере пока нет места. Обратитесь к администратору.');
     }
@@ -155,7 +155,7 @@ function createService(config, telegram, botUsername) {
       await cleanupFile(file('pending', id)); await cleanupFile(file('previews', id, '.jpg'));
       await notifyDecision(row, '❌ Отклонено. Прежний одобренный баннер не изменён.'); return;
     }
-    let outputSize;
+    let outputSize, previous;
     try {
       // Only the moderator's approval enters this conversion path.
       outputSize = await queue.run(async () => {
@@ -163,7 +163,7 @@ function createService(config, telegram, botUsername) {
         return media.convert(file('pending', id), file('approved', id, '.partial'), JSON.parse(row.metadata));
       });
       await fsp.rename(file('approved', id, '.partial'), file('approved', id, '.webp'));
-      const previous = store.get('SELECT current_id FROM users WHERE id=?', row.user_id)?.current_id;
+      previous = store.get('SELECT current_id FROM users WHERE id=?', row.user_id)?.current_id;
       store.db.exec('BEGIN IMMEDIATE');
       try {
         store.run("UPDATE submissions SET status='approved',output_bytes=?,input_bytes=0,reason=NULL WHERE id=?", outputSize, id);
@@ -171,16 +171,17 @@ function createService(config, telegram, botUsername) {
         if (previous && previous !== id) store.run("UPDATE submissions SET status='revoked',output_bytes=0 WHERE id=?", previous);
         store.db.exec('COMMIT');
       } catch (error) { store.db.exec('ROLLBACK'); throw error; }
-      await cleanupFile(file('pending', id)); await cleanupFile(file('previews', id, '.jpg'));
-      if (previous && previous !== id) await cleanupFile(file('approved', previous, '.webp'));
-      await notifyDecision(row, '✅ Одобрено и опубликовано в WebP · ' + Math.ceil(outputSize / 1024) + ' КБ');
     } catch (error) {
+      await cleanupFile(file('approved', id, '.partial')).catch(log);
+      await cleanupFile(file('approved', id, '.webp')).catch(log);
       store.run("UPDATE submissions SET status='pending',reason='Не удалось конвертировать. Модератор может повторить попытку.' WHERE id=? AND status='processing'", id);
-      if (store.get('SELECT status FROM submissions WHERE id=?', id)?.status !== 'approved') {
-        await cleanupFile(file('approved', id, '.partial')); await cleanupFile(file('approved', id, '.webp'));
-      }
       log(error); await tell(config.adminChat, 'Не удалось обработать заявку ' + id + '. Повторите одобрение или отклоните её.').catch(log);
+      return;
     }
+    await cleanupFile(file('pending', id)).catch(log);
+    await cleanupFile(file('previews', id, '.jpg')).catch(log);
+    if (previous && previous !== id) await cleanupFile(file('approved', previous, '.webp')).catch(log);
+    await notifyDecision(row, '✅ Одобрено и опубликовано в WebP · ' + Math.ceil(outputSize / 1024) + ' КБ');
   }
   async function handleUpdate(update) {
     const query = update.inline_query;
@@ -311,7 +312,8 @@ function createService(config, telegram, botUsername) {
     store.run('DELETE FROM challenges WHERE expires<?', Date.now());
     store.run('DELETE FROM sessions WHERE expires<?', Date.now());
     for (const row of store.all("SELECT id FROM submissions WHERE status='pending' AND created<?", Date.now() - 7 * DAY)) {
-      store.run("UPDATE submissions SET status='rejected',reason='Истёк срок модерации',input_bytes=0 WHERE id=?", row.id);
+      const expired = store.run("UPDATE submissions SET status='rejected',reason='Истёк срок модерации',input_bytes=0 WHERE id=? AND status='pending'", row.id).changes;
+      if (!expired) continue;
       await cleanupFile(file('pending', row.id)); await cleanupFile(file('previews', row.id, '.jpg'));
     }
     store.run("DELETE FROM submissions WHERE status IN ('rejected','revoked') AND created<?", Date.now() - 90 * DAY);

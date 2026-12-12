@@ -20,6 +20,8 @@ import android.graphics.Rect;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
+import android.os.Looper;
+import android.view.Choreographer;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
@@ -42,6 +44,8 @@ import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 
 import java.util.ArrayList;
+
+import app.nimarkogram.messenger.margy.MargyAvatars;
 
 public class AvatarDrawable extends Drawable {
 
@@ -642,12 +646,25 @@ public class AvatarDrawable extends Drawable {
         canvas.save();
         canvas.translate(bounds.left, bounds.top);
 
+        final boolean margyShape = drawAvatarBackground && avatarType == AVATAR_TYPE_NORMAL
+                && Looper.myLooper() == Looper.getMainLooper()
+                && !MargyAvatars.drawing
+                && MargyAvatars.shaped();
+        if (margyShape) {
+            // Форма аватарки из MargyGram: контур режет всё, что нарисуется ниже.
+            canvas.clipPath(MargyAvatars.path(0, 0, size, size));
+            MargyAvatars.drawing = true;
+        }
+
         if (drawAvatarBackground) {
             if (rotate45Background) {
                 canvas.save();
                 canvas.rotate(-45, size / 2.0f, size / 2.0f);
             }
-            if (roundRadius > 0) {
+            if (MargyAvatars.drawing) {
+                // Контур уже обрезал холст: фон заливает весь квадрат.
+                canvas.drawRect(0, 0, size, size, backgroundPaint);
+            } else if (roundRadius > 0) {
                 AndroidUtilities.rectTmp.set(0, 0, size, size);
                 canvas.drawRoundRect(AndroidUtilities.rectTmp, roundRadius, roundRadius, backgroundPaint);
             } else {
@@ -799,8 +816,20 @@ public class AvatarDrawable extends Drawable {
                 textLayout.draw(canvas);
             }
         }
+        if (margyShape) {
+            MargyAvatars.drawing = false;
+            if (isVisible() && getCallback() != null
+                    && MargyAvatars.rotationActive(
+                            MargyAvatars.chosen())) {
+                final Choreographer choreographer = Choreographer.getInstance();
+                choreographer.removeFrameCallback(invalidateAvatarRotation);
+                choreographer.postFrameCallback(invalidateAvatarRotation);
+            }
+        }
         canvas.restore();
     }
+
+    private final Choreographer.FrameCallback invalidateAvatarRotation = frameTimeNanos -> invalidateSelf();
 
     @Override
     public void setAlpha(int alpha) {

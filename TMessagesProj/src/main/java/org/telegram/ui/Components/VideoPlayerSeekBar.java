@@ -37,6 +37,10 @@ import org.telegram.messenger.Utilities;
 import java.util.ArrayList;
 import java.util.Collections;
 
+import app.nimarkogram.messenger.appearance.ClientTheme;
+import app.nimarkogram.messenger.appearance.LinkiGramYouTheme;
+import app.nimarkogram.messenger.appearance.Md3ProgressTrack;
+
 public class VideoPlayerSeekBar {
 
     public interface SeekBarDelegate {
@@ -45,6 +49,11 @@ public class VideoPlayerSeekBar {
         }
     }
 
+    private Md3ProgressTrack md3Track;
+    private boolean wavePlaying;
+    private float waveAmplitude;
+    private float wavePhase;
+    private long waveLastFrame;
     private float progress;
     private static Paint paint;
     private static Paint strokePaint;
@@ -370,6 +379,31 @@ public class VideoPlayerSeekBar {
         }
 
         // background
+        if (md3Track != null && transitionProgress < 0.01f) {
+            final float left = rect.left;
+            final float right = horizontalPadding + width - thumbWidth / 2f;
+            final float handle = Math.max(left, Math.min(right, left + (pressed ? draggingThumbX : currentThumbX)));
+            final float center = rect.centerY();
+            final boolean you = LinkiGramYouTheme.isEnabled();
+            final int active = you ? ClientTheme.color(ClientTheme.PRIMARY) : progressColor;
+            final int track = you ? ClientTheme.color(ClientTheme.TRACK) : backgroundColor;
+            final int buffer = ColorUtils.blendARGB(track, active, 0.48f);
+            updateWave();
+            md3Track.drawLine(canvas, left, right, center, handle, bufferedProgress,
+                    AndroidUtilities.dpf2(3) * waveAmplitude, wavePhase, active, track, buffer);
+            if (timestamps != null) {
+                setPaintColor(active, 0.65f);
+                for (Pair<Float, CharSequence> timestamp : timestamps) {
+                    final float x = left + timestamp.first * (right - left);
+                    if (x > left && x < right && Math.abs(x - handle) > AndroidUtilities.dpf2(8)) {
+                        canvas.drawCircle(x, center, AndroidUtilities.dpf2(1), paint);
+                    }
+                }
+            }
+            drawTimestampLabel(canvas);
+            return;
+        }
+
         rect.right = horizontalPadding + AndroidUtilities.lerp(width - thumbWidth / 2f, parentView.getWidth() - horizontalPadding * 2f, transitionProgress);
         setPaintColor(selected ? backgroundSelectedColor : backgroundColor, 1f - transitionProgress);
         drawProgressBar(canvas, rect, paint);
@@ -463,6 +497,36 @@ public class VideoPlayerSeekBar {
         canvas.drawCircle(rect.right, rect.centerY(), circleRadius * (1f - loopBack), paint);
 
         drawTimestampLabel(canvas);
+    }
+
+    public void setMd3WaveEnabled(boolean enabled) {
+        md3Track = enabled ? new Md3ProgressTrack() : null;
+        parentView.invalidate();
+    }
+
+    public void setWavePlaying(boolean playing) {
+        if (wavePlaying != playing) {
+            wavePlaying = playing;
+            waveLastFrame = 0;
+            if (parentView != null) parentView.invalidate();
+        }
+    }
+
+    private void updateWave() {
+        final long now = android.os.SystemClock.uptimeMillis();
+        final float delta = waveLastFrame == 0 ? 0f : Math.min(0.1f, (now - waveLastFrame) / 1000f);
+        waveLastFrame = now;
+        final boolean motion = Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled();
+        final float target = motion && (wavePlaying || pressed) ? 1f : 0f;
+        if (!motion) waveAmplitude = 0f;
+        waveAmplitude += (target - waveAmplitude) * (1f - (float) Math.exp(-delta * 9f));
+        if (Math.abs(target - waveAmplitude) < 0.001f) waveAmplitude = target;
+        if (target > 0f) wavePhase = (wavePhase + delta * 4.5f) % (float) (2 * Math.PI);
+        if (parentView != null && parentView.isAttachedToWindow() && (target > 0f || waveAmplitude > 0f)) {
+            parentView.postInvalidateOnAnimation();
+        } else {
+            waveLastFrame = 0;
+        }
     }
 
     private float timestampsAppearing = 0;

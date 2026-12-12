@@ -15,7 +15,7 @@
     <string name="OEPlayerClassic">Классический плеер</string>
     <string name="OEPlayerOnlineLyrics">Текст из сети</string>
     <string name="OEPlayerNoLyricsTitle">В файле нет текста</string>
-    <string name="OEPlayerNoLyricsText">Можно поискать текст на LRCLIB и lrcmux. Название трека уйдёт в интернет.</string>
+    <string name="OEPlayerNoLyricsText">Для онлайн-поиска название песни, исполнитель, альбом и длительность, если они известны, отправляются сторонним сервисам текстов.</string>
     <string name="OEPlayerFindLyrics">Найти в сети</string>
     <string name="OEPlayerLyricsSearching">Ищем текст…</string>
     <string name="OEPlayerLyricsNotFound">Текст не найден</string>
@@ -55,4 +55,12 @@
     <string name="OEPlayerDownloadDone">Сохранено для офлайна</string>
     <string name="OEPlayerDownloadFailed">Не удалось скачать трек</string>
     <string name="OEPlayerDownloadExists">Уже доступно офлайн</string>
+    <string name="OEPlayerSourceWords">По словам · %1$s</string>
+    <string name="OEPlayerSourceSyllables">По слогам · %1$s</string>
+    <string name="OEPlayerSourceCharacters">По символам · %1$s</string>
+    <string name="OEPlayerLyricsAttribution">Открыть источник текста</string>
+    <string name="OEPlayerExitLyrics">Закрыть текст песни</string>
+    <string name="OEPlayerFollowLyrics">Текущая строка</string>
+    <string name="OEPlayerShowDuration">Показать полную длительность</string>
+    <string name="OEPlayerShowRemaining">Показать оставшееся время</string>
 </resources>

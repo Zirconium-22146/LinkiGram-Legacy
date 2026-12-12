@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild engine.js --bundle --format=iife --global-name=LinkiLinerLyrics --target=es2020 --outfile=../../TMessagesProj/src/main/assets/liner-lyrics/engine.js --metafile=metafile.json",
+    "build": "esbuild engine.js --bundle --format=iife --global-name=LinkiLinerLyrics --target=es2020 --outfile=dist/engine.js --metafile=dist/metafile.json",
     "test": "node check.cjs"
   },
   "dependencies": {

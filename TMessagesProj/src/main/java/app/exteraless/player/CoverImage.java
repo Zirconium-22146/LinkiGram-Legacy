@@ -28,6 +28,8 @@ public class CoverImage extends BackupImageView {
     public CoverImage(Context context, int noteSizeDp) {
         super(context);
         note = PlayerIcon.stroke(PlayerIcon.NOTE, noteSizeDp);
+        getImageReceiver().setCrossfadeWithOldImage(true);
+        getImageReceiver().setCrossfadeDuration(220);
         getImageReceiver().setDelegate((imageReceiver, set, thumb, memCache) -> {
             if (set) {
                 onBitmap(imageReceiver.getBitmap());

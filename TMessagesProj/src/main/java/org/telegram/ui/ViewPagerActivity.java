@@ -5,6 +5,7 @@ import static org.telegram.messenger.AndroidUtilities.dpf2;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Path;
+import android.os.SystemClock;
 import android.util.SparseArray;
 import android.view.MotionEvent;
 import android.view.View;
@@ -133,6 +134,30 @@ public abstract class ViewPagerActivity extends BaseFragment {
 
     protected void putFragmentAtPosition(int position, BaseFragment fragment) {
         fragmentsArr.put(position, new FragmentState(fragment));
+    }
+
+    /**
+     * Exchanges the pages at two positions, each keeping its fragment and state. The pager goes on showing the page it
+     * shows, now at its new position, with no animation. Call it only while the pager rests (no drag, no scroll).
+     */
+    protected void swapFragmentPositions(int a, int b) {
+        final FragmentState stateA = fragmentsArr.get(a);
+        final FragmentState stateB = fragmentsArr.get(b);
+        fragmentsArr.remove(a);
+        fragmentsArr.remove(b);
+        if (stateA != null) fragmentsArr.put(b, stateA);
+        if (stateB != null) fragmentsArr.put(a, stateB);
+        if (initialFragmentPosition == a) {
+            initialFragmentPosition = b;
+        } else if (initialFragmentPosition == b) {
+            initialFragmentPosition = a;
+        }
+        if (viewPager != null && fragmentView != null) {
+            final int current = viewPager.getCurrentPosition();
+            if (current == a || current == b) {
+                viewPager.setPosition(current == a ? b : a);
+            }
+        }
     }
 
     protected boolean canScrollBackward(MotionEvent ev) {
@@ -410,8 +435,13 @@ public abstract class ViewPagerActivity extends BaseFragment {
         private boolean isInAnimation;
 
         private float lastVisibility;
+        private float lastVisibilityByViewPage;
 
         public void setVisibility(float visibilityByViewPage, float visibilityByParent, boolean parentIsFullyVisible, boolean parentIsResumed) {
+            if (lastVisibilityByViewPage <= 0 && visibilityByViewPage > 0 && parentIsResumed && fragment instanceof MainTabsActivity.TabFragmentDelegate) {
+                ((MainTabsActivity.TabFragmentDelegate) fragment).onParentTabAppear();
+            }
+            lastVisibilityByViewPage = visibilityByViewPage;
             final float oldVisibility = lastVisibility;
             final float newVisibility = visibilityByViewPage * visibilityByParent;
             lastVisibility = newVisibility;
@@ -464,6 +494,20 @@ public abstract class ViewPagerActivity extends BaseFragment {
             if (this.tabletLayout == tabletLayout) return;
             this.tabletLayout = tabletLayout;
             invalidate();
+        }
+
+        /** Draw one attached page through the same hardware display list used by the pager. */
+        final boolean drawPageBackdrop(Canvas canvas, View page) {
+            if (!canvas.isHardwareAccelerated() || page == null
+                    || !(page.getParent() instanceof ViewPagerFragmentRootLayout)) {
+                return false;
+            }
+            final View wrapper = (View) page.getParent();
+            if (wrapper.getParent() != this || !wrapper.isShown() || wrapper.getAlpha() <= 0f) {
+                return false;
+            }
+            drawChild(canvas, wrapper, SystemClock.uptimeMillis());
+            return true;
         }
 
         private final Path clipPath = new Path();

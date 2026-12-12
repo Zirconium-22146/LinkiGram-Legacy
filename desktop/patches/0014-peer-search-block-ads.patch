@@ -1,0 +1,22 @@
+diff --git a/Telegram/SourceFiles/api/api_peer_search.cpp b/Telegram/SourceFiles/api/api_peer_search.cpp
+index 636d4bc..c04241a 100644
+--- a/Telegram/SourceFiles/api/api_peer_search.cpp
++++ b/Telegram/SourceFiles/api/api_peer_search.cpp
+@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
+ */
+ #include "api/api_peer_search.h"
+ 
++#include "linkigram/features.h"
+ #include "api/api_single_message_search.h"
+ #include "apiwrap.h"
+ #include "data/data_session.h"
+@@ -98,6 +99,9 @@ void PeerSearch::requestPeers() {
+ }
+ 
+ void PeerSearch::requestSponsored() {
++	if (LinkiGram::BlockAds()) {
++		return;
++	}
+ 	const auto requestId = _session->api().request(
+ 		MTPcontacts_GetSponsoredPeers(MTP_string(_query))
+ 	).done([=](

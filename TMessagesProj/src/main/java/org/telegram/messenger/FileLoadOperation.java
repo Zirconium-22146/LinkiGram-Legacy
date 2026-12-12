@@ -303,7 +303,7 @@ public class FileLoadOperation {
         app.nimarkogram.messenger.DownloadSpeedPolicy.Profile profile =
                 app.nimarkogram.messenger.DownloadSpeedPolicy.resolve(
                         forceSmallChunk ? 0 : app.nimarkogram.messenger.NimarkoConfig.downloadSpeedBoost,
-                        !forceSmallChunk && (preloadPrefixSize > 0 || MessagesController.getInstance(currentAccount).getfileExperimentalParams),
+                        !forceSmallChunk && (preloadPrefixSize > 0 || MessagesController.getInstance(currentAccount).config.getfileExperimentalParams.get()),
                         app.nimarkogram.messenger.wsbypass.NimarkoWsBypassConfig.enabled);
         downloadChunkSizeBig = profile.chunkSize;
         maxDownloadRequests = profile.maxRequests;
@@ -855,7 +855,7 @@ public class FileLoadOperation {
     // Snapshot the policy for this operation, including its connection pool.
     // Streams use it too, like TDLib, which shares one downloader between streaming and downloads.
     private void updateDownloadByteBudget() {
-        useDownloadByteBudget = !MessagesController.getInstance(currentAccount).downloadImprovementKillswitch &&
+        useDownloadByteBudget = !MessagesController.getInstance(currentAccount).config.downloadImprovementKillswitch.get() &&
                 totalBytesCount > 0 && key == null && !encryptFile && !isAudioDocument && stream == null &&
                 !isPreloadVideoOperation && !supportsPreloading && preloadPrefixSize == 0;
         if (useDownloadByteBudget) {
@@ -896,7 +896,7 @@ public class FileLoadOperation {
                 currentMaxDownloadRequests = bigChunk ? maxDownloadRequestsBig : maxDownloadRequests;
                 // Keep special download paths on their existing scheduling policy.
                 // Snapshot the policy for this operation, including its connection pool.
-                useDownloadByteBudget = !MessagesController.getInstance(currentAccount).downloadImprovementKillswitch &&
+                useDownloadByteBudget = !MessagesController.getInstance(currentAccount).config.downloadImprovementKillswitch.get() &&
                         totalBytesCount > 0 && key == null && !encryptFile && !isAudioDocument && stream == null &&
                         !isPreloadVideoOperation && !supportsPreloading && preloadPrefixSize == 0;
                 if (useDownloadByteBudget) {

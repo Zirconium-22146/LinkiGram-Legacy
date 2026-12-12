@@ -21,6 +21,7 @@ final class LyricsDeadline implements AutoCloseable {
     private final java.util.concurrent.ConcurrentLinkedQueue<java.util.concurrent.Future<?>> tasks = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private final Set<HttpURLConnection> connections = ConcurrentHashMap.newKeySet();
     volatile boolean active = true;
+    volatile boolean partial;
     private final ScheduledFuture<?> timer;
 
     LyricsDeadline(long timeoutSeconds) {
@@ -39,6 +40,11 @@ final class LyricsDeadline implements AutoCloseable {
             }
         }
         return connection;
+    }
+
+    static void untrack(HttpURLConnection connection) {
+        LyricsDeadline deadline = CURRENT.get();
+        if (deadline != null) deadline.connections.remove(connection);
     }
 
     void add(java.util.concurrent.Future<?> task) {

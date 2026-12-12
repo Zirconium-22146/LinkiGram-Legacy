@@ -11,6 +11,7 @@ _thread = None
 _loop = None
 _stop_event = None
 _error = ''
+_bytes_down_at_start = 0
 _lock = threading.RLock()
 
 
@@ -32,14 +33,18 @@ _log.addHandler(AndroidLog())
 
 
 def start(host, port, secret):
-    global _thread, _error
+    global _thread, _error, _bytes_down_at_start
     with _lock:
         stop()
         if _thread is not None and _thread.is_alive():
             raise RuntimeError('Previous Flowseal proxy is still stopping')
         proxy_config.host = host
         proxy_config.port = int(port)
-        proxy_config.secret = secret.removeprefix('dd') if len(secret) == 34 else secret
+        secret = secret.removeprefix('dd') if len(secret) == 34 else secret
+        if len(secret) != 32 or any(c not in '0123456789abcdefABCDEF' for c in secret):
+            raise ValueError('Invalid MTProto secret')
+        proxy_config.secret = secret.lower()
+        _bytes_down_at_start = counters.bytes_down
         _error = ''
         ready = threading.Event()
 
@@ -123,6 +128,10 @@ def stats():
     if _thread is None or not _thread.is_alive():
         return ''
     return counters.summary()
+
+
+def has_received_traffic():
+    return _thread is not None and _thread.is_alive() and counters.bytes_down > _bytes_down_at_start
 
 
 def set_pool_size(size):

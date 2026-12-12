@@ -103,7 +103,6 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.utils.pip.PipEnvironment;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.SerializedData;
 import org.telegram.tgnet.TLObject;
@@ -656,7 +655,7 @@ public class AlertsCreator {
             } else {
                 showSimpleAlert(fragment, LocaleController.getString(R.string.ErrorOccurred));
             }
-        } else if (request instanceof TL_account.updateUsername) {
+        } else if (request instanceof TL_account.updateUsername || request instanceof TLRPC.TL_channels_updateUsername) {
             switch (error.text) {
                 case "USERNAME_INVALID":
                     showSimpleAlert(fragment, LocaleController.getString(R.string.UsernameInvalid));
@@ -2616,6 +2615,27 @@ public class AlertsCreator {
         return d;
     }
 
+    private static final class LocalChatDeleteCallback implements MessagesStorage.BooleanCallback {
+        private final int account;
+        private final long owner, dialogId;
+        private final boolean keep;
+        private final MessagesStorage.BooleanCallback callback;
+
+        LocalChatDeleteCallback(int account, long owner, long dialogId, boolean keep, MessagesStorage.BooleanCallback callback) {
+            this.account = account;
+            this.owner = owner;
+            this.dialogId = dialogId;
+            this.keep = keep;
+            this.callback = callback;
+        }
+
+        @Override public void run(boolean revoke) {
+            if (UserConfig.getInstance(account).getClientUserId() != owner || callback == null) return;
+            com.radolyn.ayugram.messages.AyuDeletedDialogs.setLocalChoice(account, dialogId, keep);
+            callback.run(revoke);
+        }
+    }
+
     public static void createClearOrDeleteDialogAlert(BaseFragment fragment, boolean clear, TLRPC.Chat chat, TLRPC.User user, boolean secret, boolean canDeleteHistory, MessagesStorage.BooleanCallback onProcessRunnable) {
         createClearOrDeleteDialogAlert(fragment, clear, false, chat, user, secret, false, false, canDeleteHistory, onProcessRunnable, fragment != null ? fragment.getResourceProvider() : null);
     }
@@ -2638,6 +2658,26 @@ public class AlertsCreator {
         final int account = fragment.getCurrentAccount();
 
         Context context = fragment.getParentActivity();
+        if (!clear && !secret && user != null && !UserObject.isUserSelf(user) && !second
+                && (!user.bot || app.nimarkogram.messenger.NimarkoConfig.saveDeletedMessageForBotUser)
+                && app.nimarkogram.messenger.NimarkoConfig.saveDeletedMessages
+                && app.nimarkogram.messenger.NimarkoConfig.saveDeletedInPrivateChats
+                && !(onProcessRunnable instanceof LocalChatDeleteCallback)) {
+            final long owner = UserConfig.getInstance(account).getClientUserId();
+            fragment.showDialog(new AlertDialog.Builder(context, resourcesProvider)
+                    .setTitle(getString(R.string.LinkiKeepChatTitle))
+                    .setMessage(getString(R.string.LinkiKeepChatInfo))
+                    .setPositiveButton(getString(R.string.LinkiKeepChatYes), (dialog, which) ->
+                            createClearOrDeleteDialogAlert(fragment, clear, second, chat, user, secret, checkDeleteForAll,
+                                    forceDeleteForAll, canDeleteHistory,
+                                    new LocalChatDeleteCallback(account, owner, user.id, true, onProcessRunnable), resourcesProvider))
+                    .setNegativeButton(getString(R.string.LinkiKeepChatNo), (dialog, which) ->
+                            createClearOrDeleteDialogAlert(fragment, clear, second, chat, user, secret, checkDeleteForAll,
+                                    forceDeleteForAll, canDeleteHistory,
+                                    new LocalChatDeleteCallback(account, owner, user.id, false, onProcessRunnable), resourcesProvider))
+                    .setNeutralButton(getString(R.string.Cancel), null).create());
+            return;
+        }
         AlertDialog.Builder builder = new AlertDialog.Builder(context, resourcesProvider);
         long selfUserId = UserConfig.getInstance(account).getClientUserId();
 
@@ -7266,60 +7306,6 @@ public class AlertsCreator {
         builder.setMessage(replaceTags(LocaleController.getString(R.string.GigagroupAlertText)));
         builder.setPositiveButton(LocaleController.getString(R.string.GigagroupAlertLearnMore), onProcess);
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), onCancel);
-        return builder;
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.LOLLIPOP)
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel) {
-        return createDrawOverlayPermissionDialog(activity, onCancel, false);
-    }
-
-    public static AlertDialog.Builder createDrawOverlayPermissionDialog(Activity activity, AlertDialog.OnButtonClickListener onCancel, boolean allowPictureInPicture) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
-        String svg = AndroidUtilities.readRes(R.raw.pip_video_request);
-
-        FrameLayout frameLayout = new FrameLayout(activity);
-        frameLayout.setBackground(new GradientDrawable(GradientDrawable.Orientation.BL_TR, new int[]{0xFF22364F, 0xFF22526A}));
-        frameLayout.setClipToOutline(true);
-        frameLayout.setOutlineProvider(new ViewOutlineProvider() {
-            @Override
-            public void getOutline(View view, Outline outline) {
-                outline.setRoundRect(0, 0, view.getMeasuredWidth(), view.getMeasuredHeight() + dp(6), AndroidUtilities.dpf2(6));
-            }
-        });
-
-        float aspectRatio = 472f / 936f;
-        View background = new View(activity);
-        background.setBackground(new BitmapDrawable(SvgHelper.getBitmap(svg, dp(320), dp(320 * aspectRatio), false)));
-        frameLayout.addView(background, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, 0, -1, -1, -1, -1));
-
-        builder.setTopView(frameLayout);
-        builder.setTitle(LocaleController.getString(R.string.PermissionDrawAboveOtherAppsTitle));
-        builder.setMessage(LocaleController.getString(R.string.PermissionDrawAboveOtherApps));
-        builder.setPositiveButton(LocaleController.getString(R.string.Enable), (dialogInterface, i) -> {
-            if (activity != null) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    // no overlay and system PiP denied: the PiP settings are the closer fix
-                    if (allowPictureInPicture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !PipEnvironment.canDrawOverlays(activity) && !PipEnvironment.canUseSystemPip(activity)) {
-                        try {
-                            activity.startActivity(new Intent("android.settings.PICTURE_IN_PICTURE_SETTINGS", Uri.parse("package:" + activity.getPackageName())));
-                            return;
-                        } catch (Exception e) {
-                            FileLog.e(e);
-                        }
-                    }
-
-                    try {
-                        activity.startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + activity.getPackageName())));
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                }
-            }
-        });
-        builder.notDrawBackgroundOnTopView(true);
-        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), onCancel);
-        builder.setTopViewAspectRatio(aspectRatio);
         return builder;
     }
 

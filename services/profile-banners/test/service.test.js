@@ -7,11 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const sharp = require('sharp');
 const {createService} = require('../app');
-async function fixture(t) {
+async function fixture(t, maxPending = 10) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'linki-banners-test-'));
   const calls = []; let nextMessage = 1;
   const telegram = {call: async (method, payload) => { calls.push({method, payload}); return {message_id: nextMessage++}; }};
-  const config = {dataDir: dir, maxStorage: 64 * 1024 * 1024, maxPending: 10, maxUpload: 8 * 1024 * 1024,
+  const config = {dataDir: dir, maxStorage: 64 * 1024 * 1024, maxPending, maxUpload: 8 * 1024 * 1024,
     adminIds: ['100'], adminChat: '100', baseUrl: 'https://banners.example.com', botToken: 'fake-token', notificationDelay: 0};
   const service = createService(config, telegram, 'banner_test_bot');
   const server = http.createServer(service.handle);
@@ -108,6 +108,29 @@ test('rejecting a replacement keeps the last approved banner and private bytes a
   await assert.rejects(fs.stat(path.join(f.dir, 'pending', id)), {code: 'ENOENT'});
 });
 
+test('approval is reported after publication even if preview cleanup fails', async t => {
+  const f = await fixture(t);
+  const token = await f.auth(200);
+  const submission = await f.submit(token, 200, await image());
+  const id = submission.body.submission_id;
+  await f.card(id);
+
+  const unlink = fs.unlink;
+  const preview = path.join(f.dir, 'previews', id + '.jpg');
+  t.mock.method(fs, 'unlink', async filename => {
+    if (filename === preview) throw Object.assign(new Error('Preview cleanup failed'), {code: 'EIO'});
+    return unlink(filename);
+  });
+  const errors = t.mock.method(console, 'error', () => {});
+
+  await f.decide(id, 'approve');
+  assert.equal((await f.call('/get/200')).body.version, id);
+  assert.equal(errors.mock.callCount(), 1);
+  const notices = f.calls.filter(call => call.method === 'sendMessage').map(call => call.payload.text);
+  assert.ok(notices.some(text => text.includes('Одобрено и опубликовано')));
+  assert.ok(!notices.some(text => text.includes('Не удалось обработать заявку')));
+});
+
 test('SVG, invalid bytes and files over 8 MB never enter moderation', async t => {
   const f = await fixture(t); const token = await f.auth(200);
   for (const data of [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>'), Buffer.from('not an image')]) {
@@ -124,6 +147,15 @@ test('concurrent uploads create at most one pending submission for the same user
   assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
   assert.equal(f.service.store.get("SELECT COUNT(*) AS n FROM submissions WHERE status='pending'").n, 1);
   const successful = results.find(r => r.status === 200); await f.card(successful.body.submission_id);
+});
+
+test('concurrent users share the configured moderation limit', async t => {
+  const f = await fixture(t, 1);
+  const tokens = [await f.auth(200), await f.auth(201)];
+  const data = await image();
+  const results = await Promise.all(tokens.map((token, i) => f.submit(token, 200 + i, data)));
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 507]);
+  await f.card(results.find(r => r.status === 200).body.submission_id);
 });
 
 test('PNG, JPEG, WebP, GIF, TIFF and AVIF sources produce static WebP after approval', async t => {

@@ -70,7 +70,8 @@ public class LinkiHubCard extends LinearLayout {
         this.iconBottom = colors.bottom;
 
         setOrientation(VERTICAL);
-        setPadding(AndroidUtilities.dp(14), AndroidUtilities.dp(13), AndroidUtilities.dp(14), AndroidUtilities.dp(13));
+        setMinimumHeight(AndroidUtilities.dp(148));
+        setPadding(AndroidUtilities.dp(16), AndroidUtilities.dp(15), AndroidUtilities.dp(16), AndroidUtilities.dp(15));
         setBackground(cardBackground());
 
         iconLayout = new FrameLayout(context);
@@ -90,9 +91,8 @@ public class LinkiHubCard extends LinearLayout {
         subtitleView = new TextView(context);
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
         subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
-        subtitleView.setMaxLines(2);
+        subtitleView.setMaxLines(3);
         subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-        // Keep every card on the grid the same height, like the exDesktop hub.
         subtitleView.setMinLines(2);
         addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 4, 0, 0));
     }
@@ -133,10 +133,11 @@ public class LinkiHubCard extends LinearLayout {
 
     @SuppressLint("NewApi")
     private RippleDrawable cardBackground() {
-        final float radius = AndroidUtilities.dp(18);
+        final float radius = AndroidUtilities.dp(22);
         GradientDrawable fill = new GradientDrawable();
         fill.setCornerRadius(radius);
         fill.setColor(cardColor());
+        fill.setStroke(AndroidUtilities.dp(1), Theme.isCurrentThemeDark() ? 0x20FFFFFF : 0x14000000);
         GradientDrawable mask = new GradientDrawable();
         mask.setCornerRadius(radius);
         mask.setColor(Color.WHITE);
@@ -145,9 +146,7 @@ public class LinkiHubCard extends LinearLayout {
     }
 
     private static int cardColor() {
-        if (ClientTheme.glassEnabled()) {
-            return ClientTheme.glassColor(ClientTheme.SURFACE);
-        }
+        if (ClientTheme.isEnabled()) return ClientTheme.color(ClientTheme.SURFACE_HIGH);
         return Theme.getColor(Theme.key_windowBackgroundWhite);
     }
 }

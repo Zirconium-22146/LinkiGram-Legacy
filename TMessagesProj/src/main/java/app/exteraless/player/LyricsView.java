@@ -60,11 +60,13 @@ public class LyricsView extends FrameLayout {
     private final LinearLayoutManager layoutManager;
     private final Adapter adapter = new Adapter();
     private final LinearLayout empty;
+    private final android.widget.ScrollView emptyScroll;
     private final FrameLayout tile;
     private final PlayerIcon tileIcon = PlayerIcon.stroke(PlayerIcon.NOTE, 28);
     private final TextView emptyTitle;
     private final TextView emptyText;
     private final TextView actionButton;
+    private final TextView followButton;
     private final RadialProgressView progress;
     private final GradientDrawable tileBg = new GradientDrawable();
     private final GradientDrawable buttonBg = new GradientDrawable();
@@ -80,13 +82,6 @@ public class LyricsView extends FrameLayout {
     private int colorActive;
     private long positionMs;
     private long positionAt;
-    private final Runnable resumeFollow = () -> {
-        userScrollAt = 0;
-        updateBlur();
-        scrollToActive(true);
-    };
-
-    private static final long FOLLOW_RESUME_MS = 750;
     private static final int MAX_BLUR_DISTANCE = 4;
     private static final float BLUR_PER_LINE_DP = 0.55f;
 
@@ -105,25 +100,30 @@ public class LyricsView extends FrameLayout {
         list.setOnItemClickListener((view, position) -> {
             if (lyrics != null && lyrics.synced && position >= 0 && position < lyrics.lines.size() && delegate != null) {
                 delegate.onSeek(lyrics.lines.get(position).time);
-                userScrollAt = 0;
+                resumeFollowing();
             }
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
                 userDragging = newState == RecyclerView.SCROLL_STATE_DRAGGING;
-                if (newState != RecyclerView.SCROLL_STATE_IDLE && userDragging) {
+                if (userDragging && lyrics != null && lyrics.synced) {
                     userScrollAt = SystemClock.elapsedRealtime();
-                    removeCallbacks(resumeFollow);
+                    showFollowButton();
                     updateBlur();
-                } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrollAt != 0) {
-                    userScrollAt = SystemClock.elapsedRealtime();
-                    removeCallbacks(resumeFollow);
-                    postDelayed(resumeFollow, FOLLOW_RESUME_MS);
                 }
             }
         });
         addView(list, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        followButton = new TextView(context);
+        followButton.setText(LocaleController.getString(R.string.OEPlayerFollowLyrics));
+        followButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        followButton.setGravity(Gravity.CENTER);
+        followButton.setPadding(dp(16), 0, dp(16), 0);
+        followButton.setVisibility(GONE);
+        followButton.setOnClickListener(v -> resumeFollowing());
+        addView(followButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 48, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+
 
         empty = new LinearLayout(context);
         empty.setOrientation(LinearLayout.VERTICAL);
@@ -150,7 +150,7 @@ public class LyricsView extends FrameLayout {
         emptyTitle.setGravity(Gravity.CENTER);
         empty.addView(emptyTitle, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, 12, 0, 0));
         emptyText = new TextView(context);
-        emptyText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        emptyText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         emptyText.setLineSpacing(0, 1.2f);
         emptyText.setGravity(Gravity.CENTER);
         emptyText.setMaxWidth(dp(260));
@@ -168,7 +168,12 @@ public class LyricsView extends FrameLayout {
             }
         });
         empty.addView(actionButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, 44, Gravity.CENTER_HORIZONTAL, 0, 16, 0, 0));
-        addView(empty, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 16, 0, 16, 0));
+        emptyScroll = new android.widget.ScrollView(context);
+        empty.setPadding(dp(16), dp(8), dp(16), dp(8));
+        emptyScroll.setFillViewport(true);
+        emptyScroll.addView(empty);
+        empty.setGravity(Gravity.CENTER);
+        addView(emptyScroll, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
     }
 
     public void setDelegate(Delegate delegate) {
@@ -186,6 +191,11 @@ public class LyricsView extends FrameLayout {
         buttonBg.setStroke(dp(1), c.outlineVariant);
         buttonBg.setColor(0);
         progress.setProgressColor(c.primary);
+        followButton.setTextColor(c.onPrimaryContainer);
+        GradientDrawable followBackground = new GradientDrawable();
+        followBackground.setColor(c.primaryContainer);
+        followBackground.setCornerRadius(dp(24));
+        followButton.setBackground(followBackground);
         for (int i = 0; i < list.getChildCount(); i++) {
             list.getChildAt(i).invalidate();
         }
@@ -207,14 +217,15 @@ public class LyricsView extends FrameLayout {
         state = newState;
         if (newState == STATE_LYRICS) {
             list.setVisibility(VISIBLE);
-            empty.setVisibility(GONE);
+            emptyScroll.setVisibility(GONE);
             return;
         }
         lyrics = null;
+        followButton.setVisibility(GONE);
         active = -1;
         adapter.notifyDataSetChanged();
         list.setVisibility(GONE);
-        empty.setVisibility(VISIBLE);
+        emptyScroll.setVisibility(VISIBLE);
         boolean loading = newState == STATE_LOADING;
         progress.setVisibility(loading ? VISIBLE : GONE);
         tile.setVisibility(loading ? GONE : VISIBLE);
@@ -250,11 +261,12 @@ public class LyricsView extends FrameLayout {
         lyrics = value;
         state = STATE_LYRICS;
         list.setVisibility(VISIBLE);
-        empty.setVisibility(GONE);
+        emptyScroll.setVisibility(GONE);
         active = value != null ? value.indexAt(positionMs) : -1;
         this.positionMs = positionMs;
         positionAt = SystemClock.elapsedRealtime();
         userScrollAt = 0;
+        followButton.setVisibility(GONE);
         applyPadding();
         adapter.notifyDataSetChanged();
         list.post(() -> scrollToActive(false));
@@ -282,9 +294,7 @@ public class LyricsView extends FrameLayout {
                 ((LineView) child).setRole(roleFor(pos), true);
             }
         }
-        boolean following = !userDragging && (userScrollAt == 0 || SystemClock.elapsedRealtime() - userScrollAt > FOLLOW_RESUME_MS);
-        if (following) {
-            userScrollAt = 0;
+        if (!userDragging && userScrollAt == 0) {
             scrollToActive(old >= 0 && Math.abs(index - old) <= 3);
         }
         updateBlur();
@@ -294,7 +304,8 @@ public class LyricsView extends FrameLayout {
         if (MediaController.getInstance().isMessagePaused()) {
             return positionMs;
         }
-        return positionMs + Math.min(2000, SystemClock.elapsedRealtime() - positionAt);
+        long elapsed = Math.max(0, Math.min(500, SystemClock.elapsedRealtime() - positionAt));
+        return positionMs + Math.round(elapsed * MediaController.getInstance().getPlaybackSpeed(true));
     }
 
     private boolean isPlaying() {
@@ -328,6 +339,17 @@ public class LyricsView extends FrameLayout {
         return position < active ? LineView.ROLE_PAST : LineView.ROLE_FUTURE;
     }
 
+    private void showFollowButton() {
+        followButton.setVisibility(VISIBLE);
+    }
+
+    private void resumeFollowing() {
+        userScrollAt = 0;
+        followButton.setVisibility(GONE);
+        updateBlur();
+        scrollToActive(true);
+    }
+
     private void scrollToActive(boolean smooth) {
         if (lyrics == null || list.getHeight() == 0) {
             return;
@@ -339,7 +361,8 @@ public class LyricsView extends FrameLayout {
         if (target >= adapter.getItemCount()) {
             return;
         }
-        if (smooth && layoutManager.findViewByPosition(target) != null) {
+        if (smooth && (Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled())
+                && layoutManager.findViewByPosition(target) != null) {
             LinearSmoothScroller scroller = new LinearSmoothScroller(getContext()) {
                 @Override
                 public int calculateDtToFit(int viewStart, int viewEnd, int boxStart, int boxEnd, int snapPreference) {
@@ -383,12 +406,13 @@ public class LyricsView extends FrameLayout {
         int w = getWidth();
         int h = getHeight();
         int save = canvas.saveLayer(0, 0, w, h, null);
-        super.dispatchDraw(canvas);
+        drawChild(canvas, list, getDrawingTime());
         fadePaint.setShader(topFade);
         canvas.drawRect(0, 0, w, dp(32), fadePaint);
         fadePaint.setShader(bottomFade);
         canvas.drawRect(0, h - dp(40), w, h, fadePaint);
         canvas.restoreToCount(save);
+        if (followButton.getVisibility() == VISIBLE) drawChild(canvas, followButton, getDrawingTime());
     }
 
     @Override
@@ -398,7 +422,7 @@ public class LyricsView extends FrameLayout {
         bottomFade = new LinearGradient(0, h - dp(40), 0, h, 0x00000000, 0xff000000, Shader.TileMode.CLAMP);
         if (h != oldh) {
             applyPadding();
-            list.post(() -> scrollToActive(false));
+            if (userScrollAt == 0) list.post(() -> scrollToActive(false));
         }
     }
 
@@ -422,7 +446,10 @@ public class LyricsView extends FrameLayout {
             LineView view = (LineView) holder.itemView;
             String text = lyrics.lines.get(position).text;
             view.index = position;
-            view.setText(TextUtils.isEmpty(text) ? (lyrics.synced ? "" : "♪") : text, !lyrics.synced);
+            view.setText(text, !lyrics.synced);
+            view.setContentDescription(text);
+            view.setImportantForAccessibility(TextUtils.isEmpty(text) ?
+                    IMPORTANT_FOR_ACCESSIBILITY_NO : IMPORTANT_FOR_ACCESSIBILITY_YES);
             view.setRole(roleFor(position), false);
             view.setBlur(blurFor(position));
         }
@@ -567,8 +594,10 @@ public class LyricsView extends FrameLayout {
             if (lyrics == null || index < 0 || index >= lyrics.lines.size()) {
                 return 0f;
             }
-            long start = lyrics.lines.get(index).time;
-            long end = index + 1 < lyrics.lines.size() ? lyrics.lines.get(index + 1).time : start + 4000;
+            Lyrics.Line line = lyrics.lines.get(index);
+            long start = line.time;
+            long end = line.endTime > start ? line.endTime :
+                    index + 1 < lyrics.lines.size() ? lyrics.lines.get(index + 1).time : start + 4000;
             if (end <= start) {
                 return 1f;
             }
@@ -621,7 +650,8 @@ public class LyricsView extends FrameLayout {
                         Lyrics.Word word = line.words.get(i);
                         if (word.start < 0 || word.end <= word.start || word.end > styled.length()) continue;
                         long gap = i + 1 < line.words.size() ? line.words.get(i + 1).time - word.time : 250L;
-                        long fadeMs = Math.max(1L, Math.min(180L, gap > 0 ? gap * 3L / 4L : 180L));
+                        long fadeMs = word.endTime > word.time ? word.endTime - word.time :
+                                Math.max(1L, Math.min(180L, gap > 0 ? gap * 3L / 4L : 180L));
                         styled.setSpan(new WordHighlightSpan(word.time, fadeMs, filled, unfilled), word.start, word.end,
                                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }

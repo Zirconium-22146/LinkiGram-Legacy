@@ -91,6 +91,7 @@ import android.util.StateSet;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.Choreographer;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
@@ -176,8 +177,7 @@ import org.telegram.ui.Components.ForegroundColorSpanThemable;
 import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.HideViewAfterAnimation;
 import org.telegram.ui.Components.LayoutHelper;
-import org.telegram.ui.Components.MotionBackgroundDrawable;
-import org.telegram.ui.Components.PipRoundVideoView;
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ShareAlert;
 import org.telegram.ui.Components.TableView;
@@ -193,6 +193,7 @@ import org.telegram.ui.Stories.StoryMediaAreasView;
 import org.telegram.ui.Stories.recorder.ButtonWithCounterView;
 import org.telegram.ui.ThemePreviewActivity;
 import org.telegram.ui.WallpapersListActivity;
+import org.telegram.utils.pip.PipCoordinator;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -996,8 +997,63 @@ public class AndroidUtilities {
     }
 
     public static void removeFromParent(View child) {
-        if (child != null && child.getParent() != null) {
-            ((ViewGroup) child.getParent()).removeView(child);
+        removeFromParent(child, null);
+    }
+
+    public static void removeFromParent(View child, Runnable afterRemoval) {
+        if (child == null) {
+            if (afterRemoval != null) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    afterRemoval.run();
+                } else {
+                    runOnUIThread(afterRemoval);
+                }
+            }
+            return;
+        }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            runOnUIThread(() -> removeFromParent(child, afterRemoval));
+            return;
+        }
+
+        ViewParent viewParent = child.getParent();
+        if (!(viewParent instanceof ViewGroup)) {
+            if (afterRemoval != null && viewParent == null) {
+                afterRemoval.run();
+            }
+            return;
+        }
+        ViewGroup parent = (ViewGroup) viewParent;
+
+        // Removing a direct window child (the root view itself) while the
+        // framework is traversing it corrupts the view hierarchy, so the
+        // removal is deferred past the current frame: hide it now and drop it
+        // from the main thread once the frame has been committed.
+        final boolean isDirectWindowChild =
+                parent == child.getRootView() && parent.isAttachedToWindow();
+        if (isDirectWindowChild) {
+            final int previousVisibility = child.getVisibility();
+            child.setVisibility(View.GONE);
+            Runnable removeIfStillOwned = () -> {
+                if (child.getParent() == parent) {
+                    parent.removeView(child);
+                }
+                if (afterRemoval != null && child.getParent() != parent) {
+                    child.setVisibility(previousVisibility);
+                    afterRemoval.run();
+                }
+            };
+            try {
+                Choreographer.getInstance().postFrameCallback(
+                        frameTimeNanos -> parent.post(removeIfStillOwned));
+            } catch (Throwable t) {
+                parent.postOnAnimation(() -> parent.post(removeIfStillOwned));
+            }
+        } else {
+            parent.removeView(child);
+            if (afterRemoval != null && child.getParent() != parent) {
+                afterRemoval.run();
+            }
         }
     }
 
@@ -1112,6 +1168,23 @@ public class AndroidUtilities {
         return AndroidUtilities.computePerceivedBrightness(color) < 0.721f;
     }
 
+    private static volatile android.os.Handler pixelCopyHandler;
+
+    private static android.os.Handler getPixelCopyHandler() {
+        android.os.Handler handler = pixelCopyHandler;
+        if (handler == null) {
+            synchronized (AndroidUtilities.class) {
+                handler = pixelCopyHandler;
+                if (handler == null) {
+                    android.os.HandlerThread thread = new android.os.HandlerThread("pixelCopyThread");
+                    thread.start();
+                    handler = pixelCopyHandler = new android.os.Handler(thread.getLooper());
+                }
+            }
+        }
+        return handler;
+    }
+
     @RequiresApi(api = Build.VERSION_CODES.N)
     public static void getBitmapFromSurface(SurfaceView surfaceView, Bitmap surfaceBitmap) {
         if (surfaceView == null || !surfaceView.getHolder().getSurface().isValid()) {
@@ -1120,9 +1193,9 @@ public class AndroidUtilities {
         CountDownLatch countDownLatch = new CountDownLatch(1);
         PixelCopy.request(surfaceView, surfaceBitmap, copyResult -> {
             countDownLatch.countDown();
-        }, Utilities.searchQueue.getHandlerSync());
+        }, getPixelCopyHandler());
         try {
-            countDownLatch.await();
+            countDownLatch.await(1, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             e.printStackTrace();
         }
@@ -1146,9 +1219,9 @@ public class AndroidUtilities {
         CountDownLatch countDownLatch = new CountDownLatch(1);
         PixelCopy.request(surface, surfaceBitmap, copyResult -> {
             countDownLatch.countDown();
-        }, Utilities.searchQueue.getHandlerSync());
+        }, getPixelCopyHandler());
         try {
-            countDownLatch.await();
+            countDownLatch.await(1, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             e.printStackTrace();
         }
@@ -1167,17 +1240,20 @@ public class AndroidUtilities {
         PixelCopy.request(window, bitmap, copyResult -> {
             success[0] = copyResult == PixelCopy.SUCCESS;
             countDownLatch.countDown();
-        }, Utilities.searchQueue.getHandlerSync());
+        }, getPixelCopyHandler());
+        boolean finished = false;
         try {
-            countDownLatch.await();
+            finished = countDownLatch.await(1, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             e.printStackTrace();
         }
 
-        if (success[0]) {
+        if (finished && success[0]) {
             return bitmap;
         } else {
-            bitmap.recycle();
+            if (finished) {
+                bitmap.recycle();
+            }
             return null;
         }
     }
@@ -6166,7 +6242,7 @@ public class AndroidUtilities {
             }
             if (!(
                 lastGlobalView instanceof AlertDialog.AlertDialogView ||
-                lastGlobalView instanceof PipRoundVideoView.PipFrameLayout
+                PipCoordinator.isFloatingWindow(lastGlobalView)
             )) break;
         }
         return lastGlobalView != getRootView(fragment.getParentLayout().getView());
@@ -6221,7 +6297,7 @@ public class AndroidUtilities {
             canvas.drawColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             for (int i = 0; i < finalViews.size(); ++i) {
                 View view = finalViews.get(i);
-                if (view instanceof PipRoundVideoView.PipFrameLayout || (exclude != null && exclude.contains(view))) {
+                if (PipCoordinator.isFloatingWindow(view) || (exclude != null && exclude.contains(view))) {
                     continue;
                 }
 

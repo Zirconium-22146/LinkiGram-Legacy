@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_menu_icons.h"
 
-#include <QtCore/QFile>
+#include <QtWidgets/QMessageBox>
 #include <QtWidgets/QFileDialog>
 
 namespace Settings {
@@ -214,8 +214,8 @@ void LinkiGramHub::setupContent() {
 			u"Export LinkiGram settings"_q,
 			QString(),
 			u"JSON (*.json)"_q);
-		if (!path.isEmpty()) {
-			QFile::copy(Config::path(), path);
+		if (!path.isEmpty() && !Config::Instance().exportTo(path)) {
+			QMessageBox::warning(exportButton, u"Export settings"_q, u"Could not write the settings file."_q);
 		}
 	});
 
@@ -229,8 +229,8 @@ void LinkiGramHub::setupContent() {
 			u"Import LinkiGram settings"_q,
 			QString(),
 			u"JSON (*.json)"_q);
-		if (!path.isEmpty()) {
-			Config::Instance().import(path);
+		if (!path.isEmpty() && !Config::Instance().import(path)) {
+			QMessageBox::warning(importButton, u"Import settings"_q, u"Could not read or apply the settings file."_q);
 		}
 	});
 
