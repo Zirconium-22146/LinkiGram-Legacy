@@ -141,11 +141,6 @@
 #-dontoptimize
 #-dontobfuscate
 
-# Offline Vosk recognizer uses JNA bindings by name.
--keep class org.vosk.** { *; }
--keep class com.sun.jna.** { *; }
--dontwarn com.sun.jna.**
-
 # JNI session portability callbacks, including lambda implementations.
 -keep interface org.telegram.tgnet.ConnectionsManager$SessionCallback { *; }
 -keepclassmembers class * implements org.telegram.tgnet.ConnectionsManager$SessionCallback {

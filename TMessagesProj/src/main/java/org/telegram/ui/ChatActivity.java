@@ -36236,12 +36236,11 @@ public class ChatActivity extends BaseFragment implements
             }
             closeMenu(); return;
         }
-        if (option == 9891 || option == 9892) {
+        if (option == 9892) {
             final MessageObject object = selectedObject;
             closeMenu();
             if (object != null) {
-                if (option == 9891) app.nimarkogram.messenger.features.MessageTools.transcribe(this, object);
-                else app.nimarkogram.messenger.features.MessageTools.showTimes(this, object);
+                app.nimarkogram.messenger.features.MessageTools.showTimes(this, object);
             }
             return;
         }
@@ -48590,9 +48589,6 @@ public class ChatActivity extends BaseFragment implements
         ArrayList<Integer> options
     ) {
         final MessageObject message = selectedObject;
-        if (message != null && message.isVoice() && !message.isEphemeral() && !message.isVoiceOnce()) {
-            items.add(getString(R.string.LX_Transcribe)); options.add(9891); icons.add(R.drawable.msg_info_solar);
-        }
         if (message != null && message.isOutOwner() && NimarkoConfig.saveReadDate) {
             items.add(getString(R.string.LX_LocalTimes)); options.add(9892); icons.add(R.drawable.msg_recent);
         }

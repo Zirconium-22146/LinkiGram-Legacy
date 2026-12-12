@@ -25,6 +25,14 @@ import java.util.Random;
 
 public class DictationGlow {
 
+    /**
+     * LinkiGram Legacy: the voice field's animated glow and its word particles are off.
+     * They are an AGSL shader redrawn every frame around the input island (plus a
+     * particle pool), which is the one part of dictation a weak phone actually feels.
+     * The transcript itself, the timing and the controls stay exactly as they were.
+     */
+    public static final boolean ENABLED = false;
+
     // ---- [DICT-NIGHT-HUE] user 11-12: Night voice-to-text follows the chat theme. The stock look (blue / cyan / violet) is
     // the base; a theme with another accent (the send button's colour) rotates the WHOLE Night palette by its hue offset from
     // the stock blue in HSV (saturation / value kept), so an orange theme gets orange / yellow / red light, a green one
@@ -382,6 +390,7 @@ public class DictationGlow {
      * that pick up the border light. {@code bubble} = the field's rect in the same coordinates. Allocation-free.
      */
     public int borderColorAt(float x, float y, RectF bubble) {
+        if (!ENABLED) return 0;
         if (bubble == null || bubble.width() <= 0 || bubble.height() <= 0) return 0;
         final float t = ((SystemClock.uptimeMillis() - t0) % 3_600_000L) / 1000f * (dark ? 1f : DictationGlowConfig.get(DictationGlowConfig.SPEED));
         final float hx = bubble.width() / 2f, hy = bubble.height() / 2f;
@@ -426,6 +435,7 @@ public class DictationGlow {
      * @param level     0..1 voice level
      */
     public void draw(Canvas canvas, RectF bubble, float radius, float intensity, float sweep, float level) {
+        if (!ENABLED) return;
         if (intensity <= 0.001f || bubble.width() <= 0 || bubble.height() <= 0) {
             lastFrame = 0;
             return;
@@ -521,6 +531,7 @@ public class DictationGlow {
 
     /** A few sparkles where a word just started forming (container coordinates, the word's box). */
     public void emitWord(float left, float top, float right, float bottom, float level) {
+        if (!ENABLED) return;
         final int n = 2 + (int) (level * 2.5f) + (random.nextFloat() < .5f ? 1 : 0);
         for (int k = 0; k < n; k++) {
             final float x = left + random.nextFloat() * Math.max(1, right - left);

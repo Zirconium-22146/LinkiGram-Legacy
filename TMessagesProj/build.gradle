@@ -51,7 +51,6 @@ configurations.all {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
-    implementation 'com.alphacephei:vosk-android:0.3.75'
     implementation 'androidx.core:core:1.16.0'
     // Used directly (MutableIntList etc.). Since AGP 9 the compile classpath is no longer aligned
     // with the runtime one, so the version that ships in the APK has to be declared here.
@@ -132,7 +131,6 @@ dependencies {
     api project(':TMessagesProj_Modules:jlatexmath')
     api project(':TMessagesProj_Modules:webrtc')
 
-    implementation 'com.google.mlkit:translate:17.0.3'
 
     implementation 'com.google.android.recaptcha:recaptcha:18.7.1'
 
@@ -375,41 +373,29 @@ chaquopy {
         buildPython(nimarkoBuildPython ?: "python3.11")
         pip {
             options "--find-links", "${project.projectDir}/python-wheels/arm64-v8a"
-            // The Python runtime exists for plugins, and the wheel set is what a plugin
-            // may import without downloading anything. It is also the single heaviest
-            // thing in the APK, so the list is kept to what is actually plausible in a
-            // chat plugin: networking, parsing, small databases, images and numpy.
+            // The Python runtime exists for the bypass and for plugins. It is the single
+            // heaviest thing in the APK, so only what the bypass and the plugin runtime
+            // import is packaged; a plugin that wants anything else can pip-install it
+            // into its own folder.
             //
-            // Everything below is packaged for arm64 as a compiled extension:
-            //   numpy 7.2 MB, Pillow 0.9 - the two worth keeping, plugins that do
-            //   number crunching or draw images cannot work without them.
+            //   flowseal_tg_ws: httpx[http2] (→ h2, hpack, hyperframe, anyio, sniffio),
+            //                   cryptography, certifi
+            //   extera_utils / plugin_compat: requests (→ urllib3, idna,
+            //                   charset_normalizer)
+            //   elyx_runtime:   PyYAML
             //
-            // Dropped, with the packaged size each one cost inside the APK:
-            //   pycryptodome 1.9, lxml 1.5, mpmath 1.1, regex 0.4. Replacements that
-            //   are already here cover them: re instead of regex, html.parser inside
-            //   beautifulsoup4 instead of lxml, float math instead of mpmath.
-            //
-            // cryptography stays even though it is the largest of the optional ones:
-            // the WebSocket bypass encrypts every frame, and flowseal_tg_ws/_aes.py
-            // falls back to a ctypes wrapper over the system libcrypto when the module
-            // is missing - which Android does not reliably provide. Keeping it is what
-            // makes the bypass fast, and the bypass is the way this build signs in.
+            // Gone, with the packaged size each one cost: numpy 7.2, Pillow 0.9,
+            // tinydb 0.1, beautifulsoup4 + soupsieve 0.2, markupsafe, mutagen 0.3,
+            // humanize 0.1, and earlier pycryptodome 1.9, lxml 1.5, mpmath 1.1,
+            // regex 0.4. cryptography stays even though it is the largest remaining
+            // compiled module: the WebSocket bypass encrypts every frame with it, and
+            // the ctypes fallback over the system libcrypto is not reliable on Android.
             install "requests==2.31.0"
             install "certifi"
             install "httpx[http2]==0.28.1"
-            install "urllib3"
-            install "tinydb"
-            install "packaging"
-            install "humanize"
-            install "typing_extensions"
-            install "Pillow"
-            install "numpy==1.26.2"
             install "cryptography==42.0.8"
             install "PyYAML"
-            install "beautifulsoup4"
-            install "soupsieve"
-            install "markupsafe"
-            install "mutagen"
+            install "typing_extensions"
         }
     }
 }
