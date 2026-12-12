@@ -165,10 +165,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         iBlur3SourceColor = new GlassSourceColor();
 
-        // the pages are made by these two, and checkOptionalTabs() keeps them, the tabs and the pages together
-        newsTabShown = getMessagesController().newsFeedAllowed();
-        callsTabShown = getMessagesController().callsTabShown();
-
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
             @Override
             public int getBottomOffset(int tag) {
@@ -1175,6 +1171,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         default void onParentScrollToTop() {
 
+        }
+
+        /** Called when the page becomes the one the parent tabs show (News keeps its place then). */
+        default void onParentTabAppear() {
+
+        }
+
+        /** Theme key of the page's own background, used by the tab bar's glass. */
+        default int getTabGlassBackgroundKey() {
+            return Theme.key_windowBackgroundGray;
         }
 
         default GlassSourceRenderNode getGlassSource() {
