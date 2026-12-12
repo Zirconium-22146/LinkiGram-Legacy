@@ -465,17 +465,20 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
     //endregion
 
     private View createVersionCard(Context context) {
-        final boolean dark = Theme.isCurrentThemeDark();
         final float radius = AndroidUtilities.dp(26);
+        // Our own cover: the brand blue-violet gradient with soft light ribbons and a
+        // cyan glow. The stock Telegram artwork is gone, but the shape and the soft
+        // light sweeps stay close to the original card.
         final GradientDrawable background = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[] {0xFF14152C, 0xFF100E21}
-                        : new int[] {0xFF24204A, 0xFF142C55}) {
+                new int[] {0xFF16224E, 0xFF2A1550}) {
             private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            private final Shader arc = new RadialGradient(0f, 0f, 1f,
-                    new int[] {0xFF17162E, 0xFF191731, 0xFF5240A0, 0xFF927FFF, 0xFFC4BEFF, 0x007C6DE9},
-                    new float[] {0f, 0.72f, 0.88f, 0.96f, 0.975f, 1f}, Shader.TileMode.CLAMP);
-            private final Shader glow = new RadialGradient(0f, 0f, 1f,
-                    new int[] {dark ? 0xFF4567CD : 0xFF587BE2, 0x004F83EF}, null, Shader.TileMode.CLAMP);
+            private final Shader ribbon = new RadialGradient(0f, 0f, 1f,
+                    new int[] {0xFF16224E, 0xFF1C2A63, 0xFF3D47A8, 0xFF7185FF, 0xFFB6C6FF, 0x006B7DF5},
+                    new float[] {0f, 0.62f, 0.84f, 0.94f, 0.975f, 1f}, Shader.TileMode.CLAMP);
+            private final Shader cyanGlow = new RadialGradient(0f, 0f, 1f,
+                    new int[] {0xFF39C6F2, 0x0039C6F2}, null, Shader.TileMode.CLAMP);
+            private final Shader violetGlow = new RadialGradient(0f, 0f, 1f,
+                    new int[] {0xFF8A5CFF, 0x008A5CFF}, null, Shader.TileMode.CLAMP);
 
             @Override
             public void draw(Canvas canvas) {
@@ -483,20 +486,45 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
                 final Rect bounds = getBounds();
                 final float width = bounds.width();
                 final float height = bounds.height();
+                if (width <= 0 || height <= 0) {
+                    return;
+                }
                 canvas.save();
                 canvas.clipRect(bounds);
-                canvas.translate(bounds.left + width * 0.91f, bounds.top + height * 0.68f);
-                canvas.scale(width * 0.57f, height * 0.8f);
-                paint.setShader(glow);
+
+                canvas.save();
+                canvas.translate(bounds.left + width * 0.90f, bounds.top + height * 0.80f);
+                canvas.scale(width * 0.62f, height * 0.88f);
+                paint.setShader(cyanGlow);
                 canvas.drawCircle(0, 0, 1f, paint);
                 canvas.restore();
 
                 canvas.save();
-                canvas.translate(bounds.left + width * 0.24f, bounds.top + height * 0.39f);
-                canvas.rotate(-34);
-                canvas.scale(width * 0.65f, height * 0.76f);
-                paint.setShader(arc);
+                canvas.translate(bounds.left + width * 0.10f, bounds.top + height * 0.08f);
+                canvas.scale(width * 0.55f, height * 0.60f);
+                paint.setShader(violetGlow);
                 canvas.drawCircle(0, 0, 1f, paint);
+                canvas.restore();
+
+                canvas.save();
+                canvas.translate(bounds.left + width * 0.24f, bounds.top + height * 0.40f);
+                canvas.rotate(-32);
+                canvas.scale(width * 0.68f, height * 0.80f);
+                paint.setShader(ribbon);
+                canvas.drawCircle(0, 0, 1f, paint);
+                canvas.restore();
+
+                paint.setShader(null);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(AndroidUtilities.dp(1));
+                paint.setColor(0x33FFFFFF);
+                canvas.save();
+                canvas.rotate(-32, bounds.left + width * 0.5f, bounds.top + height * 0.5f);
+                canvas.drawOval(bounds.left + width * 0.06f, bounds.top + height * 0.14f,
+                        bounds.left + width * 0.96f, bounds.top + height * 0.88f, paint);
+                canvas.restore();
+                paint.setStyle(Paint.Style.FILL);
+
                 canvas.restore();
             }
         };
@@ -505,7 +533,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         final LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
-        card.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x28FFFFFF : 0x241E2875),
+        card.setBackground(new RippleDrawable(ColorStateList.valueOf(0x28FFFFFF),
                 background, rounded(context, radius, Color.WHITE)));
         card.setOutlineProvider(new android.view.ViewOutlineProvider() {
             @Override
@@ -514,20 +542,35 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
             }
         });
         card.setClipToOutline(true);
-        card.setMinimumHeight(AndroidUtilities.dp(226));
-        card.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(32),
-                AndroidUtilities.dp(20), AndroidUtilities.dp(24));
+        card.setMinimumHeight(AndroidUtilities.dp(232));
+        card.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(26),
+                AndroidUtilities.dp(20), AndroidUtilities.dp(22));
         card.setOnClickListener(v -> handleItemClick(ID_ABOUT));
         card.setFocusable(true);
 
         final TextView name = new TextView(context);
-        name.setText(LocaleController.getString(R.string.AppName));
+        name.setText("LinkiGram");
         name.setTextColor(0xFFF9F7FF);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 46);
         name.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
         name.setLetterSpacing(-0.05f);
         name.setGravity(Gravity.CENTER);
+        name.setSingleLine();
         card.addView(name, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT));
+
+        // "Legacy" gets its own line and a script face: the brand stays two words,
+        // the second one drawn as a signature under the first.
+        final TextView legacy = new TextView(context);
+        legacy.setText("Legacy");
+        legacy.setTextColor(0xFFE2D3FF);
+        legacy.setTextSize(TypedValue.COMPLEX_UNIT_SP, 42);
+        final android.graphics.Typeface script = AndroidUtilities.getTypeface("fonts/legacy_script.ttf");
+        legacy.setTypeface(script != null ? script : android.graphics.Typeface.create("cursive", android.graphics.Typeface.NORMAL));
+        legacy.setIncludeFontPadding(false);
+        legacy.setGravity(Gravity.CENTER);
+        legacy.setSingleLine();
+        card.addView(legacy, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
+                0, -2, 0, 0));
 
         final String versionName = NimarkoUpdater.getCurrentVersionName();
         final TextView version = new TextView(context);
@@ -537,7 +580,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         version.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         version.setGravity(Gravity.CENTER);
         card.addView(version, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
-                0, 2, 0, 0));
+                0, 8, 0, 0));
 
         final TextView about = new TextView(context);
         about.setText(LocaleController.getString(R.string.LinkiAboutTitle));
@@ -546,7 +589,7 @@ public class MainPreferencesActivity extends BasePreferencesActivity {
         about.setTypeface(AndroidUtilities.getTypeface("fonts/rmedium.ttf"));
         about.setGravity(Gravity.CENTER);
         card.addView(about, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT,
-                0, 28, 0, 0));
+                0, 22, 0, 0));
         return card;
     }
 

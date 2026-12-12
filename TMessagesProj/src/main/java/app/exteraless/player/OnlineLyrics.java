@@ -130,7 +130,7 @@ public final class OnlineLyrics {
     private static final String BETTER_LYRICS_NAME = "BetterLyrics";
     private static final String BROWSER_UA = "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36";
     /** lrc.red asks clients to identify themselves, so the newer providers do not use the exteraless UA. */
-    private static final String LINKIGRAM_UA = "LinkiGram/" + BuildVars.BUILD_VERSION_STRING + " (+https://github.com/linkigram/LinkiGram)";
+    private static final String LINKIGRAM_UA = "LinkiGram/" + BuildVars.BUILD_VERSION_STRING + " (+https://github.com/Zirconium-22146/LinkiGram-Legacy)";
     private static final int CACHE_VERSION = 13;
     private static final int MAX_DURATION_DIFF = 3;
     private static final int MAX_FALLBACK_DURATION_DIFF = 5;

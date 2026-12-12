@@ -41,9 +41,9 @@ public class LinkiAboutActivity extends NimarkoUniversalPreferencesActivity {
         if (item.id == UPDATES) {
             LinkiUpdateSheet.show(this);
         } else if (item.id == SOURCE) {
-            Browser.openUrl(getParentActivity(), "https://github.com/linkigram/LinkiGram");
+            Browser.openUrl(getParentActivity(), "https://github.com/Zirconium-22146/LinkiGram-Legacy");
         } else if (item.id == CHANNEL) {
-            Browser.openUrl(getParentActivity(), "https://t.me/serostgram");
+            Browser.openUrl(getParentActivity(), "https://t.me/lgramlegacynewz");
         }
     }
 

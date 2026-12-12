@@ -97,7 +97,7 @@ final class LinkiSettingsEnglishCatalog {
         labels.put(R.string.LF_Menu, "Side menu settings");
         labels.put(R.string.LX_Title, "Chat tools");
         labels.put(R.string.LinkiAboutBuild, "Build");
-        labels.put(R.string.LinkiAboutChannel, "Release channel · @serostgram");
+        labels.put(R.string.LinkiAboutChannel, "Release channel · @lgramlegacynewz");
         labels.put(R.string.LinkiAboutTitle, "About");
         labels.put(R.string.LinkiAllowProtectedScreenshots, "Allow screenshots in protected chats");
         labels.put(R.string.LinkiDoubleTapIncoming, "Double tap incoming messages");

@@ -5,6 +5,6 @@
     <string name="LinkiAboutVersion">Version</string>
     <string name="LinkiAboutBuild">Build</string>
     <string name="LinkiAboutDescription">An unofficial Telegram client with LinkiGram You, Linki Glass, plugins and local privacy controls.</string>
-    <string name="LinkiAboutChannel">Release channel · @serostgram</string>
+    <string name="LinkiAboutChannel">Release channel · @lgramlegacynewz</string>
     <string name="LinkiAboutLicense">Free and open-source software. Source code and license information are available in the project repository.</string>
 </resources>
