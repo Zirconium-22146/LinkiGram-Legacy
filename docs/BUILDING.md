@@ -1,13 +1,14 @@
-# Building LinkiGram
+# Building LinkiGram Legacy
 
-This guide builds the standalone LinkiGram APK from a clean checkout.
+This guide builds the standalone LinkiGram Legacy APK from this fork:
+https://github.com/Zirconium-22146/LinkiGram-Legacy
 
 ## Toolchain
 
 - JDK 17
 - Android SDK 36
 - Android Build Tools 36.0.0
-- Android NDK 26.3.11579264
+- Android NDK 27.2.12479018
 - CMake 3.22.1
 - Python 3.11 for Chaquopy build tasks
 
@@ -18,8 +19,8 @@ Android Studio may install the Android SDK, NDK and CMake components. The reposi
 Clone with submodules:
 
 ```bash
-git clone --recursive https://github.com/timaa130704/LinkiGram.git
-cd LinkiGram
+git clone --recursive https://github.com/Zirconium-22146/LinkiGram-Legacy.git
+cd LinkiGram-Legacy
 ```
 
 If the repository was cloned without `--recursive`, initialize the submodules separately:
@@ -59,6 +60,12 @@ Build ARM64 only for faster local iteration:
 
 ```bash
 ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone -PngArm64Only
+```
+
+Build the ARM64-only Lite APK used by Legacy releases:
+
+```bash
+./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone -Plite
 ```
 
 The default output is:

@@ -14,6 +14,7 @@ import android.util.Log;
 import org.telegram.messenger.BuildVars;
 
 import java.io.File;
+import java.io.ByteArrayOutputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -23,6 +24,8 @@ import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.Comparator;
 
 /**
  * The phone is the only place where a crash of the app can be looked at: there is no adb and
@@ -38,6 +41,7 @@ public final class LegacyCrashLog {
     private static final String FOLDER = "LinkiGram-Legacy-2.6";
     private static final String FILE_NAME = "crash.txt";
     private static final String STEPS_NAME = "steps.txt";
+    private static final int MAX_REPORT_BYTES = 256 * 1024;
 
     /** Steps of the current process, newest last: a native abort leaves no stack trace at all. */
     private static final StringBuilder steps = new StringBuilder();
@@ -105,21 +109,36 @@ public final class LegacyCrashLog {
         copy(context, "LinkiGram crash", new String(report, StandardCharsets.UTF_8));
     }
 
-    /** The last crash report, for the diagnostics dialog of the chat. */
+    /** The newest readable report. Call off the UI thread; storage may be slow. */
     public static String readLastCrash() {
         final Context context = appContext;
         if (context == null) {
             return "";
         }
+        final ArrayList<File> candidates = new ArrayList<>();
+        candidates.add(new File(context.getFilesDir(), FILE_NAME));
         try {
-            final File[] dirs = context.getExternalMediaDirs();
-            if (dirs == null || dirs.length == 0 || dirs[0] == null) {
-                return "";
+            File[] dirs = context.getExternalMediaDirs();
+            if (dirs != null) {
+                for (File dir : dirs) {
+                    if (dir != null) candidates.add(new File(new File(dir, "diagnostics"), FILE_NAME));
+                }
             }
-            return readFile(new File(new File(dirs[0], "diagnostics"), FILE_NAME));
-        } catch (Throwable e) {
-            return "";
+        } catch (Exception ignored) {
         }
+        candidates.add(new File(new File(Environment.getExternalStoragePublicDirectory(
+                Environment.DIRECTORY_DOWNLOADS), FOLDER), FILE_NAME));
+        candidates.sort(Comparator.comparingLong(LegacyCrashLog::lastModified).reversed());
+        for (File file : candidates) {
+            String report = readFile(file);
+            if (!report.isEmpty()) return report;
+        }
+        return "";
+    }
+
+    private static long lastModified(File file) {
+        try { return file.lastModified(); }
+        catch (SecurityException ignored) { return 0; }
     }
 
     public static void copyToClipboard(String text) {
@@ -130,19 +149,18 @@ public final class LegacyCrashLog {
     }
 
     private static String readFile(File file) {
-        try (FileInputStream in = new FileInputStream(file)) {
-            final long length = file.length();
-            final byte[] buffer = new byte[(int) length];
-            int read = 0;
-            while (read < buffer.length) {
-                final int part = in.read(buffer, read, buffer.length - read);
-                if (part <= 0) {
-                    break;
-                }
-                read += part;
+        try (FileInputStream in = new FileInputStream(file);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            while (out.size() < MAX_REPORT_BYTES) {
+                int count = in.read(buffer, 0, Math.min(buffer.length, MAX_REPORT_BYTES - out.size()));
+                if (count < 0) break;
+                if (count == 0) continue;
+                out.write(buffer, 0, count);
             }
-            return new String(buffer, 0, read, StandardCharsets.UTF_8);
-        } catch (Throwable e) {
+            String report = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            return in.read() == -1 ? report : report + "\n[Report truncated at 256 KiB]";
+        } catch (Exception e) {
             return "";
         }
     }

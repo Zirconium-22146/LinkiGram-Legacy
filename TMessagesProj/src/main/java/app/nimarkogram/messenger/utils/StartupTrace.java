@@ -13,8 +13,9 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * How long the launch path really takes, written where we can read it.
@@ -30,7 +31,8 @@ import java.util.concurrent.Executors;
 public final class StartupTrace {
 
     private static final ArrayList<String> marks = new ArrayList<>();
-    private static final ExecutorService writer = Executors.newSingleThreadExecutor(r -> {
+    private static boolean writeScheduled;
+    private static final ScheduledExecutorService writer = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "startup-trace");
         thread.setDaemon(true);
         return thread;
@@ -57,10 +59,16 @@ public final class StartupTrace {
         long now = SystemClock.elapsedRealtime();
         synchronized (marks) {
             marks.add(String.format(Locale.US, "%6d ms  %s", now - origin, name));
-        }
-        try {
-            writer.submit(StartupTrace::write);
-        } catch (Throwable ignore) {
+            // Startup emits many marks in a burst. Keep every timestamp, but do
+            // not repeatedly rewrite the same file while dex/database I/O runs.
+            if (!writeScheduled) {
+                writeScheduled = true;
+                try {
+                    writer.schedule(StartupTrace::write, 250, TimeUnit.MILLISECONDS);
+                } catch (RuntimeException ignored) {
+                    writeScheduled = false;
+                }
+            }
         }
     }
 
@@ -71,6 +79,7 @@ public final class StartupTrace {
                     .append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date()))
                     .append('\n');
             synchronized (marks) {
+                writeScheduled = false;
                 for (int i = 0; i < marks.size(); i++) {
                     sb.append(marks.get(i)).append('\n');
                 }

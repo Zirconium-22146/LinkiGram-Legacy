@@ -2086,7 +2086,7 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
                 // load Pine on their own find a working runtime.
                 if (!getPluginsController().hasInstalledPluginsOnDisk()
                         && !NimarkoConfig.pluginsDevMode) {
-                        FileLog.d("nimarko: no plugins installed, Python runtime not started");
+                    FileLog.d("nimarko: no plugins installed, Python runtime not started");
                     scheduleNativeHooks();
                     getPluginsController().notifyPluginsChanged();
                     if (runnable != null) {
@@ -6062,6 +6062,12 @@ public class PythonPluginsEngine implements PluginsController.PluginsEngine {
 
     @Override
     public void executeOnAppEvent(String str) {
+        // Lifecycle notifications must not undo lazy startup when there are no
+        // runtime listeners. Enabled plugins are initialized on pluginsQueue as
+        // before; bypass startup never depends on this plugin-only path.
+        if (pluginInstances.isEmpty() && debuggerListener == null) {
+            return;
+        }
         if (NimarkoConfig.pluginsSafeMode) {
             return;
         }

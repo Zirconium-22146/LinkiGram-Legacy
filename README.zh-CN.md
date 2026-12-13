@@ -58,8 +58,8 @@ LinkiGram 在保留官方客户端使用体验的基础上扩展了 [Telegram fo
 克隆仓库及所有原生子模块：
 
 ```bash
-git clone --recursive https://github.com/timaa130704/LinkiGram.git
-cd LinkiGram
+git clone --recursive https://github.com/Zirconium-22146/LinkiGram-Legacy.git
+cd LinkiGram-Legacy
 ```
 
 创建本地配置文件：

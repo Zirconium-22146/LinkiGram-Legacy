@@ -1,0 +1,8 @@
+HSPLorg/telegram/messenger/ApplicationLoader;->onCreate()V
+HSPLorg/telegram/messenger/ApplicationLoader;->postInitApplication()V
+HSPLorg/telegram/ui/LaunchActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLorg/telegram/ui/DialogsActivity;->onFragmentCreate()Z
+HSPLorg/telegram/ui/DialogsActivity;->createView(Landroid/content/Context;)Landroid/view/View;
+HPLorg/telegram/ui/Cells/DialogCell;->onDraw(Landroid/graphics/Canvas;)V
+HPLapp/nimarkogram/messenger/preferences/BasePreferencesActivity;->createView(Landroid/content/Context;)Landroid/view/View;
+HPLapp/nimarkogram/messenger/preferences/MainPreferencesActivity;->createView(Landroid/content/Context;)Landroid/view/View;
