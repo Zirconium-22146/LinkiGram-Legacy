@@ -950,6 +950,11 @@ public class ApplicationLoader extends Application {
         AndroidUtilities.runOnUIThread(() -> {
             MediaController.getInstance();
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
+                // Empty slots have no contacts or downloads to restore. Their
+                // controllers are still created normally when an account logs in.
+                if (!UserConfig.getInstance(a).isClientActivated()) {
+                    continue;
+                }
                 ContactsController.getInstance(a).checkAppAccount();
                 DownloadController.getInstance(a);
             }

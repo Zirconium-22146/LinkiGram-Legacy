@@ -23,7 +23,7 @@ public final class NimarkoConfig {
     public static final String APP_NAME = "Linkigram Legacy";
     
     public static final String VERSION_NAME = org.telegram.messenger.BuildVars.BUILD_VERSION_STRING;
-    public static final int VERSION_CODE = 10; // Updated for version 1.0
+    public static final int VERSION_CODE = 20261213;
 
     public static final long[] TRUSTED_AUTHOR_IDS = new long[0];
 

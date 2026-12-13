@@ -81,10 +81,12 @@ function(twidget_target_sources target)
     # NDK's clang links itself.
     set_property(TARGET "${target}" APPEND PROPERTY LINK_LIBRARIES "${nova_library}")
     # Dependency include paths belong to these sources, not unrelated client components.
-    set(cxx_options "-std=c++20;-O2;-fexceptions;-frtti;-fno-fast-math;-fvisibility=hidden")
+    # Prefer compact code for the renderer; keep IEEE floating point semantics,
+    # exceptions and RTTI required by the sandbox. Prebuilt Nova is unchanged.
+    set(cxx_options "-std=c++20;-Os;-fexceptions;-frtti;-fno-fast-math;-fvisibility=hidden")
     set_source_files_properties(${gumbo_sources} PROPERTIES
         INCLUDE_DIRECTORIES "${litehtml}/gumbo-include;${litehtml}/gumbo-include/gumbo;${gumbo}"
-        COMPILE_OPTIONS "-std=gnu99;-O2;-fno-fast-math;-fvisibility=hidden;-w")
+        COMPILE_OPTIONS "-std=gnu99;-Os;-fno-fast-math;-fvisibility=hidden;-w")
     set_source_files_properties(${sandbox_sources} PROPERTIES
         INCLUDE_DIRECTORIES "${sandbox_includes}"
         COMPILE_DEFINITIONS "${sandbox_definitions}"

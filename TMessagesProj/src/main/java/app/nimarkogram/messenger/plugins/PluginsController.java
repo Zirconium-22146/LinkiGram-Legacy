@@ -1223,7 +1223,13 @@ public class PluginsController implements PluginsHooks {
                 return false;
             }
             for (File file : files) {
-                if (file != null && !file.getName().startsWith(".")) {
+                if (file == null || !file.isFile() || file.getName().startsWith(".")) {
+                    continue;
+                }
+                String name = file.getName().toLowerCase(java.util.Locale.ROOT);
+                // Cache folders, requirements and update journals are not plugins.
+                if (name.endsWith(".py") || name.endsWith(PluginsConstants.PLUGINS_EXT)
+                        || name.endsWith(".elyx") || name.endsWith(".eaf")) {
                     return true;
                 }
             }
