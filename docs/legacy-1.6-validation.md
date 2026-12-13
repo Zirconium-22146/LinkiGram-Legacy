@@ -43,6 +43,14 @@ future work; Android builds run in GitHub Actions rather than locally.
 
 PR merge and release require a successful build and the user's device check.
 
+## Restored ARMv7 support
+
+Lite packages both `arm64-v8a` and `armeabi-v7a`. `-PngArm64Only` remains an
+explicit opt-in for the separate ARM64 build. Other size reductions are retained.
+Validate both ABI library directories and their Python runtime in the Lite APK;
+test install, startup, bypass login, voice and plugins on a 32-bit ARM device.
+Compilation and packaging checks alone do not establish ARMv7 runtime correctness.
+
 ## Local checks
 
 - `python3 Tools/test_legacy_crash_log.py`: compiles the production reader against

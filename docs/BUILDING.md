@@ -62,11 +62,15 @@ Build ARM64 only for faster local iteration:
 ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone -PngArm64Only
 ```
 
-Build the ARM64-only Lite APK used by Legacy releases:
+Build the Lite APK for both ARM64 and ARMv7 used by Legacy releases:
 
 ```bash
 ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone -Plite
 ```
+
+Lite no longer implies ARM64-only. Add `-PngArm64Only` explicitly if a single
+architecture APK is wanted. The separate ARM64 CI job still uses that flag;
+the Lite CI job builds both ABIs by default.
 
 The default output is:
 
