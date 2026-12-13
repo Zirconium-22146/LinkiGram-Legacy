@@ -4584,6 +4584,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     }
                     if (newState == RecyclerView.SCROLL_STATE_IDLE) {
                         wasManualScroll = false;
+                        if (mainTabsActivityController != null && viewPages != null
+                                && viewPage == viewPages[0] && !recyclerView.canScrollVertically(-1)) {
+                            mainTabsActivityController.onTopTabsReachedStart();
+                        }
                         disableActionBarScrolling = false;
                         if (waitingForScrollFinished) {
                             waitingForScrollFinished = false;
@@ -4700,11 +4704,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final int firstViewTop = topChild != null ? topChild.getTop() : 0;
                     final boolean shadowVisible = !(firstVisiblePosition <= topIndex && (firstViewTop - scrollYOffset + dp(5)) >= viewPage.listView.getPaddingTop());
                     animatorShadowVisible.setValue(shadowVisible, true);
-                    if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null && dy != 0) {
+                    if (MainTabsLayout.isTopTabs() && mainTabsActivityController != null
+                            && viewPage == viewPages[0]) {
                         // Полоса верхних вкладок едет вместе с блоком историй: уезжает,
                         // когда список прокручивают вниз, и возвращается при движении вверх.
                         updateTopTabsStoriesOffset();
-                        mainTabsActivityController.onTopTabsScrolled(dy);
+                        if (!recyclerView.canScrollVertically(-1)) {
+                            mainTabsActivityController.onTopTabsReachedStart();
+                        } else if (wasManualScroll && dy != 0) {
+                            mainTabsActivityController.onTopTabsScrolled(dy);
+                        }
                     }
                     if (dy != 0) {
                         checkUi_searchButtonVisibility();

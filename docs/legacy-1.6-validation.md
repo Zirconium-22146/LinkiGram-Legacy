@@ -45,8 +45,8 @@ PR merge and release require a successful build and the user's device check.
 
 ## Restored ARMv7 support
 
-Lite packages both `arm64-v8a` and `armeabi-v7a`. `-PngArm64Only` remains an
-explicit opt-in for the separate ARM64 build. Other size reductions are retained.
+Main and Lite package both `arm64-v8a` and `armeabi-v7a`. `-PngArm64Only` remains
+an explicit opt-in. Other size reductions are retained.
 Validate both ABI library directories and their Python runtime in the Lite APK;
 test install, startup, bypass login, voice and plugins on a 32-bit ARM device.
 Compilation and packaging checks alone do not establish ARMv7 runtime correctness.
@@ -76,3 +76,49 @@ repeat with no network and with an update available.
 
 Build guide and RU/ZH checkout examples point at this Legacy repository, and the
 guide lists the current NDK and Lite build command.
+
+## Tab visibility and animations
+
+Child controllers cache visibility and stories offsets by fragment. Only the
+currently selected fragment can change the shared tab bar. Switching pages
+applies the destination's cached state and resets scroll hiding once; pager
+animation frames on the same page do not repeatedly reset it. Search/overlay,
+preview and scroll reasons are combined before updating the animator.
+
+The active dialogs list forwards scrolling only after a user drag, including its
+fling. Layout/data changes and the outgoing folder page cannot hide the bar.
+Reaching the start of the list, including a programmatic scroll, restores it
+unless search/preview still requires hiding. Resume resets scroll hiding without
+overriding search state. The bottom bar's enabled/clickable threshold is corrected
+from the unreachable `factor > 1` to `factor > 0.99f`.
+
+`python3 Tools/test_top_tabs_visibility.py` compiles and executes the production
+Java controller/state methods. It covers inactive callbacks, destination state,
+scroll direction, search, preview, list start and resume. This is not an Android
+rendering/frame-timing test. In the APK check rapid tab taps, interrupted pager
+swipes, search opening/closing, stories collapse/expand, scroll-to-top, and return
+from a chat/background, with both upper and lower tab placements.
+
+## Native size settings
+
+Remove forced loop unrolling from the already size-optimized client library.
+Compile the widget renderer with `-Os` instead of `-O2`, retaining floating point
+semantics, exceptions, RTTI, native exports and the prebuilt Nova engine. Both
+ABIs, Python bypass and plugin keep rules remain packaged. Compare the resulting
+main APK with the previous 98,607,675-byte universal APK, including per-ABI
+`libtmessages` and `libtwidget` compressed/uncompressed sizes. Savings are not yet
+measured; check widget rendering/animations and media playback after building.
+
+Do not compile the obsolete `tgwsbridge.cpp` or link `libtgwsproxy.a`. The current
+`TgWsBridge.java` has no native declarations and runs Flowseal through Chaquopy.
+The former C++ source retained seven unreachable JNI exports and their Rust
+transport despite section GC. Remove the duplicate-symbol suppression which was
+only needed to co-link that old Rust runtime. Keep the source/archive in the
+repository for reference, and keep the working Python bypass untouched. Verify
+the APK has Flowseal/Python/crypto for both ABIs and no old `TgWsBridge_native*`
+ELF exports, then check bypass login/reconnect on the built app.
+
+## Android 5 Lite status
+
+Not implemented. The compatibility audit is in `docs/lite-android5-audit.md`.
+`minSdk` stays at 24; no claim of API 21 compatibility is made by this patch.

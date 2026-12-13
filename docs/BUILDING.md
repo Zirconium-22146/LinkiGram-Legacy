@@ -68,9 +68,11 @@ Build the Lite APK for both ARM64 and ARMv7 used by Legacy releases:
 ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone -Plite
 ```
 
-Lite no longer implies ARM64-only. Add `-PngArm64Only` explicitly if a single
-architecture APK is wanted. The separate ARM64 CI job still uses that flag;
-the Lite CI job builds both ABIs by default.
+Both the main and Lite CI jobs build ARM64 and ARMv7 by default. Add
+`-PngArm64Only` explicitly if a single architecture APK is wanted.
+
+Both editions currently require Android 7.0 (API 24). Android 5 support for Lite
+is not implemented; see [the compatibility audit](lite-android5-audit.md).
 
 The default output is:
 

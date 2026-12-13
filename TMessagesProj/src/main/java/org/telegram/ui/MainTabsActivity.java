@@ -92,6 +92,7 @@ import org.telegram.ui.Wallet.WalletActivity;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Collections;
+import java.util.WeakHashMap;
 
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
@@ -123,6 +124,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private int topTabsScrollAccum;
     /** Предыдущее значение «полоса должна быть видна» от активного фрагмента. */
     private boolean topTabsVisibleFlag = true;
+    private boolean tabsPreviewVisible = true;
+    private final WeakHashMap<BaseFragment, MainTabsActivityControllerImpl> tabsControllers = new WeakHashMap<>();
+    private MainTabsActivityControllerImpl activeTabsController;
     /** Верхние вкладки: на сколько полоса опущена под блок историй. */
     private int topTabsStoriesOffset;
     private int insetTop;
@@ -405,11 +409,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         checkContactsTabBadge();
         checkUnreadCount(true);
         // Вернулись из чата/настроек — полоса верхних вкладок снова на месте.
-        if (MainTabsLayout.isTopTabs() && topTabsHiddenByScroll) {
-            topTabsHiddenByScroll = false;
-            topTabsScrollAccum = 0;
-            topTabsVisibleFlag = true;
-            animatorTabsVisible.setValue(true, false);
+        if (MainTabsLayout.isTopTabs()) {
+            syncActiveTabsController(false);
+            restoreTopTabsAfterScroll(false);
         }
 
         showAccountChangeHint();
@@ -949,6 +951,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     protected void onViewPagerScrollEnd() {
+        syncActiveTabsController(true);
         if (tabsView != null) {
             setGestureSelectedOverride(0, false);
             selectTab(viewPager.getCurrentPosition(), true);
@@ -972,6 +975,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     protected void onViewPagerTabAnimationUpdate(boolean manual) {
         final boolean isDragByGesture = !manual;
+        syncActiveTabsController(true);
 
         if (tabsView != null) {
             final float position = viewPager.getPositionAnimated();
@@ -1024,7 +1028,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         // instead -- that is how navigation worked before the tab bar existed.
         bundle.putBoolean("hasMainTabs", !app.nimarkogram.messenger.NimarkoConfig.classicUi);
         dialogsActivity = new DialogsActivity(bundle);
-        dialogsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+        dialogsActivity.setMainTabsActivityController(createTabsController(dialogsActivity));
         putFragmentAtPosition(chatsPosition(), dialogsActivity);
         return dialogsActivity;
     }
@@ -1037,7 +1041,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             args.putBoolean("needFinishFragment", false);
             args.putBoolean("hasMainTabs", true);
             ContactsActivity contactsActivity = new ContactsActivity(args);
-            contactsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            contactsActivity.setMainTabsActivityController(createTabsController(contactsActivity));
             return contactsActivity;
         } else if (position == POSITION_CHANNELS) {
             // «Каналы» — тот же список чатов, но только каналы (без групп и чатов).
@@ -1045,20 +1049,20 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             args.putBoolean("hasMainTabs", true);
             args.putInt("dialogsType", DialogsActivity.DIALOGS_TYPE_CHANNELS_ONLY);
             DialogsActivity channelsActivity = new DialogsActivity(args);
-            channelsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            channelsActivity.setMainTabsActivityController(createTabsController(channelsActivity));
             return channelsActivity;
         } else if (position == POSITION_CALLS) {
             Bundle args = new Bundle();
             args.putBoolean("needFinishFragment", false);
             args.putBoolean("hasMainTabs", true);
             CallLogActivity callLogActivity = new CallLogActivity(args);
-            callLogActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            callLogActivity.setMainTabsActivityController(createTabsController(callLogActivity));
             return callLogActivity;
         } else if (position == POSITION_CHATS) {
             Bundle args = new Bundle();
             args.putBoolean("hasMainTabs", true);
             dialogsActivity = new DialogsActivity(args);
-            dialogsActivity.setMainTabsActivityController(new MainTabsActivityControllerImpl());
+            dialogsActivity.setMainTabsActivityController(createTabsController(dialogsActivity));
             return dialogsActivity;
         }
         return null;
@@ -1066,7 +1070,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /** [NEWS-PREVIEW] A tab (News) hides the tab bar while its preview stands over the blurred screen. */
     public void setTabsVisibleByTab(boolean visible) {
-        animatorTabsVisible.setValue(visible, true);
+        tabsPreviewVisible = visible;
+        updateTopTabsVisibility(true);
     }
 
     public DialogsActivity getDialogsActivity() {
@@ -1083,7 +1088,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
      * отсекает дребезг касания, чтобы панель не мигала.
      */
     public void onTopTabsScrolled(int dy) {
-        if (!MainTabsLayout.isTopTabs() || dy == 0) {
+        if (!MainTabsLayout.isTopTabs() || dy == 0 || !topTabsVisibleFlag || !tabsPreviewVisible) {
             return;
         }
         topTabsScrollAccum += dy;
@@ -1091,14 +1096,14 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             if (topTabsScrollAccum > dp(8)) {
                 topTabsHiddenByScroll = true;
                 topTabsScrollAccum = 0;
-                animatorTabsVisible.setValue(false, true);
+                updateTopTabsVisibility(true);
             } else if (topTabsScrollAccum < 0) {
                 topTabsScrollAccum = 0;
             }
         } else if (topTabsScrollAccum < -dp(4)) {
             topTabsHiddenByScroll = false;
             topTabsScrollAccum = 0;
-            animatorTabsVisible.setValue(true, true);
+            updateTopTabsVisibility(true);
         } else if (topTabsScrollAccum > 0) {
             topTabsScrollAccum = 0;
         }
@@ -1121,11 +1126,6 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     public void selectTab(int position, boolean animated) {
-        if (MainTabsLayout.isTopTabs() && topTabsHiddenByScroll) {
-            topTabsHiddenByScroll = false;
-            topTabsScrollAccum = 0;
-            animatorTabsVisible.setValue(true, animated);
-        }
         for (int a = 0; a < tabs.length; a++) {
             GlassTabView tab = tabs[a];
             tab.setSelected(indexToPosition(a) == position, animated);
@@ -1483,6 +1483,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void checkUi_tabsPosition() {
+        if (tabsView == null || tabsViewWrapper == null) {
+            return;
+        }
         checkUi_miniPlayer();
         if (MainTabsLayout.isTopTabs()) {
             // Верхние вкладки уезжают вверх и прячутся за краем своего контейнера,
@@ -1512,8 +1515,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         final float scale = lerp(0.85f, 1f, factor);
 
         tabsViewWrapper.setTranslationY(lerp(hiddenY, normalY, factor));
-        tabsView.setClickable(factor > 1);
-        tabsView.setEnabled(factor > 1);
+        tabsView.setClickable(factor > 0.99f);
+        tabsView.setEnabled(factor > 0.99f);
         tabsView.setAlpha(factor);
         tabsView.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
         tabsViewWrapper.setVisibility(bottomNavVisible ? View.VISIBLE : View.GONE);
@@ -1587,27 +1590,78 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     /* * */
 
+    private MainTabsActivityController createTabsController(BaseFragment owner) {
+        MainTabsActivityControllerImpl controller = new MainTabsActivityControllerImpl();
+        tabsControllers.put(owner, controller);
+        return controller;
+    }
+
+    private void syncActiveTabsController(boolean animated) {
+        MainTabsActivityControllerImpl controller = tabsControllers.get(getCurrentVisibleFragment());
+        if (controller == activeTabsController) {
+            return;
+        }
+        activeTabsController = controller;
+        topTabsVisibleFlag = controller == null || controller.visible;
+        setTopTabsStoriesOffset(controller == null ? 0 : controller.storiesOffset);
+        restoreTopTabsAfterScroll(animated);
+    }
+
+    private void restoreTopTabsAfterScroll(boolean animated) {
+        topTabsHiddenByScroll = false;
+        topTabsScrollAccum = 0;
+        updateTopTabsVisibility(animated);
+    }
+
     private class MainTabsActivityControllerImpl implements MainTabsActivityController {
+        private boolean visible = true;
+        private int storiesOffset;
+
+        private boolean isActive() {
+            syncActiveTabsController(true);
+            return activeTabsController == this;
+        }
+
         @Override
         public void setTabsVisible(boolean visible) {
+            this.visible = visible;
+            if (!isActive()) {
+                return;
+            }
             if (visible && !topTabsVisibleFlag && MainTabsLayout.isTopTabs()) {
                 // Поиск/переход закрылись — полоса снова нужна на месте.
                 topTabsHiddenByScroll = false;
                 topTabsScrollAccum = 0;
             }
             topTabsVisibleFlag = visible;
-            animatorTabsVisible.setValue(visible && !topTabsHiddenByScroll, true);
+            updateTopTabsVisibility(true);
         }
 
         @Override
         public void onTopTabsScrolled(int dy) {
-            MainTabsActivity.this.onTopTabsScrolled(dy);
+            if (isActive()) {
+                MainTabsActivity.this.onTopTabsScrolled(dy);
+            }
+        }
+
+        @Override
+        public void onTopTabsReachedStart() {
+            if (isActive()) {
+                restoreTopTabsAfterScroll(true);
+            }
         }
 
         @Override
         public void setTopTabsStoriesOffset(int offsetPx) {
-            MainTabsActivity.this.setTopTabsStoriesOffset(offsetPx);
+            storiesOffset = offsetPx;
+            if (isActive()) {
+                MainTabsActivity.this.setTopTabsStoriesOffset(offsetPx);
+            }
         }
+    }
+
+    private void updateTopTabsVisibility(boolean animated) {
+        animatorTabsVisible.setValue(topTabsVisibleFlag && tabsPreviewVisible && !topTabsHiddenByScroll, animated);
     }
 
 
