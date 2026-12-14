@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Host policy checks; not an Android build or device test."""
+from pathlib import Path
+import json
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+ANDROID = "{http://schemas.android.com/apk/res/android}"
+manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
+assert not manifest.findall("uses-permission"), "Foundation must stay offline"
+app = manifest.find("application")
+assert app.get(ANDROID + "allowBackup") == "false"
+assert app.get(ANDROID + "usesCleartextTraffic") == "false"
+assert app.find("activity").get(ANDROID + "exported") == "true"
+build = (ROOT / "app/build.gradle").read_text()
+assert "applicationId 'org.linkigram.lite'" in build
+assert "applicationIdSuffix '.debug'" in build
+assert "minSdk 21" in build
+for abi in ("armeabi-v7a", "arm64-v8a"):
+    assert abi in build
+for name in ("LITE_KEYSTORE_PATH", "LITE_KEYSTORE_PASSWORD", "LITE_KEY_ALIAS", "LITE_KEY_PASSWORD"):
+    assert name in build
+assert "throw new GradleException" in build
+assert "signingConfigs.debug" not in build
+settings = (ROOT / "settings.gradle").read_text()
+assert "include ':app'" in settings
+assert "TMessagesProj" not in settings and "buildSrc" not in settings
+lock = json.loads((ROOT / "native/dependencies.json").read_text())
+assert len(lock["tdlib"]["revision"]) == 40
+assert lock["android"]["minApi"] == 21
+assert lock["tdlib"]["interface"] == "JSONJava"
+wrapper = (ROOT / "gradle/wrapper/gradle-wrapper.properties").read_text()
+assert "gradle-8.9-bin.zip" in wrapper and "distributionSha256Sum=" in wrapper
+activity = (ROOT / "app/src/main/java/org/linkigram/lite/MainActivity.java").read_text()
+assert "JsonClient" not in activity
+source = ROOT / "app/src/main/java/org/linkigram/lite/transport/ConnectionGate.java"
+with tempfile.TemporaryDirectory(prefix="lite-foundation-") as temp:
+    directory = Path(temp)
+    harness = directory / "GateTest.java"
+    harness.write_text("""
+import org.linkigram.lite.transport.ConnectionGate;
+public class GateTest {
+    public static void main(String[] args) {
+        ConnectionGate gate = new ConnectionGate();
+        if (gate.canAuthorize()) throw new AssertionError("Authorization enabled");
+        if (gate.getState() != ConnectionGate.State.TRANSPORT_NOT_IMPLEMENTED)
+            throw new AssertionError("Unexpected state");
+        try {
+            gate.requireAuthorizationAllowed();
+            throw new AssertionError("Fail-closed guard did not throw");
+        } catch (IllegalStateException expected) { }
+        if (gate.canAuthorize()) throw new AssertionError("Guard changed state");
+    }
+}
+""")
+    subprocess.run(["javac", "--release", "8", "-d", temp, str(source), str(harness)], check=True)
+    subprocess.run(["java", "-cp", temp, "GateTest"], check=True)
+print("PASS: offline manifest, independent identity, signing contract, native pin and production deny gate")

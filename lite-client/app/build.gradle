@@ -1,0 +1,55 @@
+plugins { id 'com.android.application' }
+
+def signingEnv = ['LITE_KEYSTORE_PATH', 'LITE_KEYSTORE_PASSWORD',
+                  'LITE_KEY_ALIAS', 'LITE_KEY_PASSWORD']
+def hasLiteSigning = signingEnv.every { System.getenv(it)?.trim() }
+
+android {
+    namespace 'org.linkigram.lite'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'org.linkigram.lite'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-foundation'
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+    }
+    signingConfigs {
+        if (hasLiteSigning) {
+            liteRelease {
+                storeFile file(System.getenv('LITE_KEYSTORE_PATH'))
+                storePassword System.getenv('LITE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('LITE_KEY_ALIAS')
+                keyPassword System.getenv('LITE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release {
+            if (hasLiteSigning) signingConfig signingConfigs.liteRelease
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError true; checkReleaseBuilds true }
+}
+
+// Release must never silently use the Legacy key, debug key, or no key.
+tasks.configureEach {
+    if (name == 'preReleaseBuild') {
+        doFirst {
+            if (!hasLiteSigning) {
+                throw new GradleException('Release needs all four LITE_* signing variables; see docs/signing.md')
+            }
+            if (!file(System.getenv('LITE_KEYSTORE_PATH')).isFile()) {
+                throw new GradleException('Lite keystore file does not exist')
+            }
+        }
+    }
+}
