@@ -211,7 +211,6 @@ add_library(${NATIVE_LIB} SHARED
         genann.c
         secureid_ocr.cpp
         tde2e/bridge.cpp
-        tgwsbridge.cpp
         tests.cpp
 )
 
@@ -243,7 +242,7 @@ set_property(SOURCE ${PRISMA_BRIDGE_SOURCES} APPEND PROPERTY
         COMPILE_DEFINITIONS BOOST_REGEX_STANDALONE)
 
 target_compile_options(${NATIVE_LIB} PUBLIC
-        -ffast-math -Oz -funroll-loops -ffast-math -fno-strict-aliasing -fno-math-errno)
+        -ffast-math -Oz -fno-strict-aliasing -fno-math-errno)
 
 target_compile_definitions(${NATIVE_LIB} PUBLIC
         BSD=1 NULL=0 SOCKLEN_T=socklen_t ANDROID_NDK DISABLE_IMPORTGL AVOID_TABLES ANDROID_TILE_BASED_DECODE __STDC_CONSTANT_MACROS ANDROID_ARMV6_IDCT OPUS_BUILD USE_ALLOCA restrict= __EMX__ LOCALE_NOT_USED HAVE_LRINT HAVE_LRINTF)
@@ -322,20 +321,10 @@ target_link_libraries(${NATIVE_LIB}
         cpufeatures)
 
 
-# Embedded tg-ws-linki core (Rust, from tg-ws-proxy-android, GPL-3.0).
-#
-# libtgrust.a and libtgwsproxy.a are separate Rust builds, so each ships its own copy of
-# the Rust compiler runtime and the linker reports duplicate symbols such as
-# rust_eh_personality. Both copies come from the same rustc, so
-# --allow-multiple-definition lets the linker keep the first one and discard the rest.
-# Only the Android release ABIs are shipped; x86 builds keep the in-house relay route.
-if (${ANDROID_ABI} STREQUAL "armeabi-v7a" OR ${ANDROID_ABI} STREQUAL "arm64-v8a")
-    add_library(tgwsproxy STATIC IMPORTED)
-    set_target_properties(tgwsproxy PROPERTIES
-            IMPORTED_LOCATION ${CMAKE_HOME_DIRECTORY}/prebuild/lib/${ANDROID_ABI}/libtgwsproxy.a)
-    target_link_options(${NATIVE_LIB} PRIVATE "-Wl,--allow-multiple-definition")
-    target_link_libraries(${NATIVE_LIB} tgwsproxy)
-endif()
+# TgWsBridge.java runs the Flowseal Python bypass. Its old nativeStart/nativeStop
+# declarations no longer exist: compiling tgwsbridge.cpp would retain seven unused
+# JNI exports and the entire obsolete libtgwsproxy Rust transport behind them.
+# Keep that legacy source/archive out of the APK; Python and its crypto stay built.
 
 #if (${ANDROID_ABI} STREQUAL "x86" OR ${ANDROID_ABI} STREQUAL "x86_64")
 #    target_link_libraries(${NATIVE_LIB}

@@ -229,6 +229,11 @@ public class NimarkoUpdater {
     private static final long updateCheckInterval = 10 * 60 * 1000L;
     private static volatile boolean updateDownloaded = false;
     private static volatile boolean checkingForUpdates = false;
+    // Guarded by downloadBindingLock. Manual screens join an in-flight check
+    // instead of being silently dropped and left in STATE_CHECKING forever.
+    private static final java.util.ArrayList<java.util.function.IntConsumer> checkWaiters =
+            new java.util.ArrayList<>();
+    private static final int CHECK_FAILED = 0, CHECK_LATEST = 1, CHECK_AVAILABLE = 2;
 
     public static boolean isUpdateDownloaded() {
         
@@ -332,6 +337,22 @@ public class NimarkoUpdater {
         
         synchronized (downloadBindingLock) {
             boolean downloadOwned = downloading || downloadPaused || hasPersistedDownloadLocked();
+            if (checkingForUpdates && !downloadOwned) {
+                if (manual) {
+                    checkWaiters.add(result -> {
+                        if (result == CHECK_AVAILABLE) {
+                            if (onUpdateFound != null) onUpdateFound.run();
+                            else if (fragment != null && fragment.getContext() != null)
+                                LinkiUpdateSheet.show(fragment, lastUpdate);
+                        } else if (result == CHECK_FAILED && onCheckFailed != null) {
+                            onCheckFailed.run();
+                        } else if (onUpdateNotFound != null) {
+                            onUpdateNotFound.run();
+                        }
+                    });
+                }
+                return;
+            }
             if (!checkingForUpdates && !downloadOwned) {
                 checkingForUpdates = true;
             } else {
@@ -347,92 +368,116 @@ public class NimarkoUpdater {
         }
         
         otaQueue.postRunnable(() -> {
-            NimarkoUpdateConfig.setLastUpdateCheckTime(System.currentTimeMillis());
-            // Without this the throttle above never engages and every launch hits the API.
-            NimarkoUpdateConfig.setUpdateScheduleTimestamp(System.currentTimeMillis());
+            int checkResult = CHECK_FAILED;
             try {
-                JSONObject obj = findRelease(NimarkoUpdateConfig.getBetaUpdates());
-                if (obj == null) {
-                    lastUpdate = null;
-                    NimarkoUpdateConfig.setLastUpdate("", 0, "", "", "", "");
-                    NimarkoUpdateConfig.setUpdateAvailable(false);
-                    if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
-                    checkingForUpdates = false;
-                    return;
-                }
-                version = obj.optString("tag_name", "");
-                if (version.startsWith("v")) version = version.substring(1);
-                version = version.replaceAll("[^A-Za-z0-9._-]", "");
-                if (version == null || version.isEmpty() || version.equals(".") || version.equals("..") || !VERSION_PATTERN.matcher(version).matches()) {
-                    FileLog.e("NimarkoUpdater: rejecting unsafe version from GitHub: " + version);
-                    version = "";
-                    if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
-                    checkingForUpdates = false;
-                    return;
-                }
-                versionCode = 0;
-                changelog = obj.optString("body", "");
-                if (changelog == null) changelog = "";
-                downloadURL = "";
-                long sizeBytes = 0;
-                JSONObject apk = findApkAsset(obj);
-                if (apk != null) {
-                    downloadURL = apk.optString("browser_download_url", "");
-                    sizeBytes = apk.optLong("size", 0);
-                }
-                if (downloadURL == null || downloadURL.isEmpty() || !isHttps(downloadURL)) {
-                    FileLog.e("NimarkoUpdater: no https apk asset found in GitHub release");
-                    version = "";
+                NimarkoUpdateConfig.setLastUpdateCheckTime(System.currentTimeMillis());
+                // Without this the throttle above never engages and every launch hits the API.
+                NimarkoUpdateConfig.setUpdateScheduleTimestamp(System.currentTimeMillis());
+                try {
+                    JSONObject obj = findRelease(NimarkoUpdateConfig.getBetaUpdates());
+                    if (obj == null) {
+                        lastUpdate = null;
+                        NimarkoUpdateConfig.setLastUpdate("", 0, "", "", "", "");
+                        NimarkoUpdateConfig.setUpdateAvailable(false);
+                        if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
+                        checkResult = CHECK_LATEST;
+                        return;
+                    }
+                    version = obj.optString("tag_name", "");
+                    if (version.startsWith("v")) version = version.substring(1);
+                    version = version.replaceAll("[^A-Za-z0-9._-]", "");
+                    if (version == null || version.isEmpty() || version.equals(".") || version.equals("..") || !VERSION_PATTERN.matcher(version).matches()) {
+                        FileLog.e("NimarkoUpdater: rejecting unsafe version from GitHub: " + version);
+                        version = "";
+                        if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
+                        checkResult = CHECK_LATEST;
+                        return;
+                    }
+                    versionCode = 0;
+                    changelog = obj.optString("body", "");
+                    if (changelog == null) changelog = "";
                     downloadURL = "";
-                    if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
-                    checkingForUpdates = false;
-                    return;
-                }
-                if (sizeBytes < 0 || sizeBytes > MAX_APK_BYTES) {
-                    throw new java.io.IOException("invalid APK size: " + sizeBytes);
-                }
-                expectedSizeBytes = sizeBytes;
-                expectedSha256 = null;
-                String digest = apk.optString("digest", "");
-                if (digest.startsWith("sha256:") && SHA256_PATTERN.matcher(digest.substring(7)).matches()) {
-                    expectedSha256 = digest.substring(7);
-                }
-                deltaRelease = obj;
-                deltaApkUrl = downloadURL;
-                if (expectedSizeBytes <= 0 && expectedSha256 == null) {
-                    throw new java.io.IOException("update has neither size nor sha256");
-                }
-                size = sizeBytes > 0 ? AndroidUtilities.formatFileSize(sizeBytes) : "";
-                uploadDate = obj.optString("published_at", "");
-                if (uploadDate == null) uploadDate = "";
+                    long sizeBytes = 0;
+                    JSONObject apk = findApkAsset(obj);
+                    if (apk != null) {
+                        downloadURL = apk.optString("browser_download_url", "");
+                        sizeBytes = apk.optLong("size", 0);
+                    }
+                    if (downloadURL == null || downloadURL.isEmpty() || !isHttps(downloadURL)) {
+                        FileLog.e("NimarkoUpdater: no https apk asset found in GitHub release");
+                        version = "";
+                        downloadURL = "";
+                        if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
+                        checkResult = CHECK_LATEST;
+                        return;
+                    }
+                    if (sizeBytes < 0 || sizeBytes > MAX_APK_BYTES) {
+                        throw new java.io.IOException("invalid APK size: " + sizeBytes);
+                    }
+                    expectedSizeBytes = sizeBytes;
+                    expectedSha256 = null;
+                    String digest = apk.optString("digest", "");
+                    if (digest.startsWith("sha256:") && SHA256_PATTERN.matcher(digest.substring(7)).matches()) {
+                        expectedSha256 = digest.substring(7);
+                    }
+                    deltaRelease = obj;
+                    deltaApkUrl = downloadURL;
+                    if (expectedSizeBytes <= 0 && expectedSha256 == null) {
+                        throw new java.io.IOException("update has neither size nor sha256");
+                    }
+                    size = sizeBytes > 0 ? AndroidUtilities.formatFileSize(sizeBytes) : "";
+                    uploadDate = obj.optString("published_at", "");
+                    if (uploadDate == null) uploadDate = "";
 
-                Update update = new Update(version, versionCode, changelog, size, downloadURL, uploadDate);
-                lastUpdate = update;   
+                    Update update = new Update(version, versionCode, changelog, size, downloadURL, uploadDate);
+                    lastUpdate = update;
+                    checkResult = update.isNew() ? CHECK_AVAILABLE : CHECK_LATEST;
                 
-                NimarkoUpdateConfig.setLastUpdate(version, versionCode, downloadURL, changelog, size, uploadDate);
-                if (update.isNew() && fragment != null && fragment.getContext() != null) {
-                    checkDirs();
-                    AndroidUtilities.runOnUIThread(() -> {
-                        if (onUpdateFound != null) {
-                            onUpdateFound.run();
-                        } else {
-                            LinkiUpdateSheet.show(fragment, update);
+                    NimarkoUpdateConfig.setLastUpdate(version, versionCode, downloadURL, changelog, size, uploadDate);
+                    if (update.isNew() && fragment != null && fragment.getContext() != null) {
+                        checkDirs();
+                        final boolean manualScreenWaiting;
+                        synchronized (downloadBindingLock) {
+                            manualScreenWaiting = !checkWaiters.isEmpty();
                         }
-                    });
-                    NimarkoUpdateConfig.setUpdateIsDownloading(false);
-                    NimarkoUpdateConfig.setUpdateAvailable(true);
-                    if (version != null && !version.isEmpty()) NimarkoUpdateConfig.setUpdateVersionName(version);
-                    NimarkoUpdateConfig.setUpdateSize(size);
-                } else {
-                    if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
-                    cleanOtaDir();
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (onUpdateFound != null) {
+                                onUpdateFound.run();
+                            } else {
+                                // A manual screen already waiting for this result
+                                // owns its UI; do not open another sheet over it.
+                                if (!manual && manualScreenWaiting) return;
+                                LinkiUpdateSheet.show(fragment, update);
+                            }
+                        });
+                        NimarkoUpdateConfig.setUpdateIsDownloading(false);
+                        NimarkoUpdateConfig.setUpdateAvailable(true);
+                        if (version != null && !version.isEmpty()) NimarkoUpdateConfig.setUpdateVersionName(version);
+                        NimarkoUpdateConfig.setUpdateSize(size);
+                    } else {
+                        if (onUpdateNotFound != null) AndroidUtilities.runOnUIThread(onUpdateNotFound::run);
+                        cleanOtaDir();
+                    }
+                } catch (Exception e) {
+                    FileLog.e(e);
+                    checkResult = CHECK_FAILED;
+                    if (onCheckFailed != null) AndroidUtilities.runOnUIThread(onCheckFailed::run);
                 }
-            } catch (Exception e) {
-                FileLog.e(e);
-                
-                if (onCheckFailed != null) AndroidUtilities.runOnUIThread(onCheckFailed::run);
+            } finally {
+                final int result = checkResult;
+                final java.util.ArrayList<java.util.function.IntConsumer> waiters;
+                synchronized (downloadBindingLock) {
+                    checkingForUpdates = false;
+                    waiters = new java.util.ArrayList<>(checkWaiters);
+                    checkWaiters.clear();
+                }
+                AndroidUtilities.runOnUIThread(() -> {
+                    for (java.util.function.IntConsumer waiter : waiters) {
+                        try { waiter.accept(result); }
+                        catch (Exception error) { FileLog.e(error); }
+                    }
+                });
             }
-            checkingForUpdates = false;
         }, 200);
     }
 

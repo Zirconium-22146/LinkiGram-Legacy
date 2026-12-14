@@ -20,8 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://t.me/serostgram"><img alt="Telegram-канал релизов" src="https://img.shields.io/badge/%F0%9F%93%A3%20%D0%BA%D0%B0%D0%BD%D0%B0%D0%BB%20releases-2AABEE?style=flat-square&logo=telegram&logoColor=white"></a>
-  <a href="https://www.linkigram.bond"><img alt="Сайт проекта" src="https://img.shields.io/badge/%D1%81%D0%B0%D0%B9%D1%82-www.linkigram.bond-3DDC84?style=flat-square"></a>
+  <a href="https://t.me/lgramlegacynewz"><img alt="Telegram-канал релизов Legacy" src="https://img.shields.io/badge/%F0%9F%93%A3%20%D0%BA%D0%B0%D0%BD%D0%B0%D0%BB%20releases-2AABEE?style=flat-square&logo=telegram&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -38,13 +37,11 @@
 
 ## Канал релизов
 
-**Все версии и анонсы выходят сюда → [@serostgram](https://t.me/serostgram)**
+**Все версии и анонсы Legacy → [@lgramlegacynewz](https://t.me/lgramlegacynewz)**
 
 Новые релизы появляются в канале первыми, раньше, чем в репозитории. Там же обсуждение и сборки.
 
-**[Подписаться на @serostgram](https://t.me/serostgram)**
-
-Сайт проекта: **https://www.linkigram.bond**
+**[Подписаться на @lgramlegacynewz](https://t.me/lgramlegacynewz)**
 
 ## О проекте
 
@@ -74,8 +71,8 @@ LinkiGram расширяет возможности [Telegram для Android](ht
 Клонируйте репозиторий вместе с нативными подмодулями:
 
 ```bash
-git clone --recursive https://github.com/timaa130704/LinkiGram.git
-cd LinkiGram
+git clone --recursive https://github.com/Zirconium-22146/LinkiGram-Legacy.git
+cd LinkiGram-Legacy
 ```
 
 Создайте локальную конфигурацию:
