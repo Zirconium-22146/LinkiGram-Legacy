@@ -1307,9 +1307,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         } else {
             actionBarLayout.removeFragmentFromStack(0);
         }
-        Bundle classicArgs = new Bundle();
-        classicArgs.putBoolean("needFinishFragment", false);
-        actionBarLayout.addFragmentToStack(new DialogsActivity(classicArgs), INavigationLayout.FORCE_ATTACH_VIEW_AS_FIRST);
+        if (NimarkoConfig.classicUi) {
+            Bundle classicArgs = new Bundle();
+            classicArgs.putBoolean("needFinishFragment", false);
+            actionBarLayout.addFragmentToStack(new DialogsActivity(classicArgs), INavigationLayout.FORCE_ATTACH_VIEW_AS_FIRST);
+        } else {
+            actionBarLayout.addFragmentToStack(new MainTabsActivity(), INavigationLayout.FORCE_ATTACH_VIEW_AS_FIRST);
+        }
         actionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);
         if (AndroidUtilities.isTablet()) {
             layersActionBarLayout.rebuildFragments(INavigationLayout.REBUILD_FLAG_REBUILD_LAST);

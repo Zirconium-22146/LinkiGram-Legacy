@@ -48,6 +48,13 @@ assert "else if (wasManualScroll && dy != 0)" in listener, "Data/layout changes 
 assert "viewPage == viewPages[0]" in listener, "Outgoing folder page must not drive tab hiding"
 assert listener.count("mainTabsActivityController.onTopTabsReachedStart()") == 2, \
     "List start must restore tabs during scroll and on idle"
+launch = (ROOT / "TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java").read_text()
+switch_start = launch.index("public void switchToAccount(int account, boolean removeAll, GenericProvider")
+switch_end = launch.index("\n    /**", switch_start)
+switch = launch[switch_start:switch_end]
+assert "if (NimarkoConfig.classicUi)" in switch, "Account switch must preserve classic UI branch"
+assert "new DialogsActivity(classicArgs)" in switch, "Classic UI must keep its dialogs root"
+assert "new MainTabsActivity()" in switch, "Tabbed UI must restore the tabs root after account switch"
 
 harness = r'''
 import java.util.WeakHashMap;
