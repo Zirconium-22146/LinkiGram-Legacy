@@ -1,8 +1,13 @@
 # Owner CI handoff — foundation only
 
-Do not replace the old Lite build yet. Add a separate, manually dispatched
-foundation check (or a path-filtered PR job) when reviewing this project.
-The agent has not modified `.github/workflows`.
+The separate `.github/workflows/lite-foundation.yml` builds this offline scaffold
+on relevant PRs targeting `lite`, relevant pushes to `lite` and the foundation
+feature branch, and manual dispatch. The owner explicitly authorized workflow
+changes through PR. The old Lite workflow remains unchanged.
+
+This job has read-only repository permissions, no release secrets and no Legacy
+submodule initialization. It checks APK identity, API floor, absence of INTERNET
+permission, debug certificate validity and uploads lint reports.
 
 Runner: Ubuntu, JDK 17, Android SDK platform 35 and build-tools 35.0.0.
 Checkout the **feature branch/PR SHA**, not `main` or the old Lite source.

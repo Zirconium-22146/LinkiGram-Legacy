@@ -1,0 +1,96 @@
+name: Build Lite Foundation (offline debug)
+
+on:
+  pull_request:
+    branches: [lite]
+    paths:
+      - 'lite-client/**'
+      - '.github/workflows/lite-foundation.yml'
+  push:
+    branches: [lite, feat/lite-client-foundation]
+    paths:
+      - 'lite-client/**'
+      - '.github/workflows/lite-foundation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lite-foundation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout without Legacy submodules
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check offline and signing policy
+        run: python3 lite-client/tools/test_foundation.py
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          test -n "$SDK_ROOT"
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Set up isolated Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Lint and build offline debug scaffold
+        working-directory: lite-client
+        run: bash ./gradlew --no-daemon :app:lintDebug :app:assembleDebug
+
+      - name: Verify debug APK identity and certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="lite-client/app/build/outputs/apk/debug/app-debug.apk"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/aapt" dump badging "$APK" > "$RUNNER_TEMP/lite-badging.txt"
+          grep -F "package: name='org.linkigram.lite.debug'" "$RUNNER_TEMP/lite-badging.txt"
+          grep -Fx "sdkVersion:'21'" "$RUNNER_TEMP/lite-badging.txt"
+          if "$TOOLS/aapt" dump permissions "$APK" | grep -q 'android.permission.INTERNET'; then
+            echo 'Offline scaffold unexpectedly requests network access' >&2
+            exit 1
+          fi
+          "$TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 21 "$APK"
+
+      - name: Upload foundation debug APK (not a Telegram client)
+        uses: actions/upload-artifact@v4
+        with:
+          name: linkigram-lite-foundation-debug
+          path: lite-client/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload lint reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linkigram-lite-foundation-lint
+          path: lite-client/app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14

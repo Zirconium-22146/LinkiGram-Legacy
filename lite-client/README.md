@@ -16,7 +16,7 @@ cd lite-client
 
 Release: `./gradlew :app:lintRelease :app:assembleRelease`, with the four dedicated
 signing environment variables described in [docs/signing.md](docs/signing.md).
-The owner must add CI steps before an APK of this project can be built. The existing
+The separate `lite-foundation.yml` workflow builds the offline debug scaffold. The existing
 Lite workflow **still builds the old API-24 client**, even if its PR check is green.
 
 ## Milestones
