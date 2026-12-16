@@ -1,7 +1,7 @@
 # LinkiGram Lite — isolated foundation
 
-This is an **offline startup scaffold**, not a working Telegram client. No login,
-chat list, bypass implementation, native TDLib binary or Android 5 runtime claim.
+Two **offline debug builds**: a small startup scaffold and an opt-in JNI probe.
+Neither provides login, chats or a working transport. Android 5 runtime acceptance is pending.
 Legacy and its existing Lite workflow are intentionally unchanged.
 
 ## Build on GitHub Actions only
@@ -21,20 +21,22 @@ Lite workflow **still builds the old API-24 client**, even if its PR check is gr
 
 ## Milestones
 
-1. Offline startup shell, separate identity and signing policy (this change).
-2. Reproducible pinned TDLib JSONJava + maintained OpenSSL build for API 21,
-   both ARM ABIs, ELF/API audit and 16-KiB compatibility.
+1. Offline startup shell, separate identity and signing policy.
+2. Pinned TDLib JSONJava + OpenSSL build for API 21, both ARM ABIs,
+   ELF/API audit and 16-KiB alignment checks (awaiting native CI and devices).
 3. API-21-compatible mandatory bypass; local proxy integration, DC routing,
    reconnect and fail-closed TDLib initialization proven before enabling login.
 4. Phone/code/2FA authorization, chats, text messaging and session restoration.
 5. API 21/22 runtime acceptance; modern Android regression checks; distribution.
 
 See [transport audit](docs/transport-audit.md). Native versions are recorded in
-`native/dependencies.json`. The included upstream Java JNI declaration is inert:
-no code in this scaffold references it or loads a native library.
+`native/dependencies.json`. Only `-PliteNative=true` debug builds load TDLib.
+The probe reads `version` and `commit_hash` synchronously without creating a
+client. See [CI and device checks](docs/ci-handoff.md) for setup and expected output.
 
 ## Checks without Android SDK
 
 `python3 tools/test_foundation.py` executes the production connection gate with
 javac/java and checks identity, offline manifest and toolchain/signing contracts.
+It also exercises probe failures and synthetic package integrity with Python 3.11+.
 These checks do not replace lint, Android builds or device acceptance.

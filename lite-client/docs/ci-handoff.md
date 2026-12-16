@@ -1,4 +1,4 @@
-# Owner CI handoff — foundation only
+# Lite CI — offline scaffold and JNI probe
 
 The separate `.github/workflows/lite-foundation.yml` builds this offline scaffold
 on relevant PRs targeting `lite`, relevant pushes to `lite` and the foundation
@@ -30,7 +30,29 @@ old artifact. Dedicated release signing setup is in `signing.md`. Before any
 release, compare public certificate fingerprints to ensure Lite differs from
 Legacy. The offline scaffold can be tested without exposing any signing secrets.
 
-Native CI is a later milestone: use the locked TDLib commit, audited maintained
-OpenSSL and explicit API 21 for both ARM ABIs, then inspect ELF imports and run
-API 21/22 startup and transport tests. The stock upstream build scripts' defaults
-are not accepted as our reproducible build recipe.
+## Native debug probe
+
+Use separate Ubuntu 24.04 jobs for each ABI with Python 3.11+, JDK 17,
+NDK 27.2.12479018, SDK CMake 3.22.1, Ninja, make, Perl, PHP CLI, gperf and
+the host C/C++ compiler. From `lite-client/`, run one command per builder:
+
+```sh
+python3 native/build.py armeabi-v7a --jobs 2
+python3 native/build.py arm64-v8a --jobs 2
+```
+
+Merge both `.native/package/` trees from the **same commit** in a clean job.
+Keep the `jniLibs/` and `assets/` subdirectories. No signing secrets required.
+
+```sh
+python3 native/verify.py payload
+bash ./gradlew --no-daemon -PliteNative=true :app:lintDebug :app:assembleDebug
+python3 native/verify.py app/build/outputs/apk/debug/app-debug.apk
+```
+
+Check `org.linkigram.lite.nativeprobe.debug`, min SDK 21, launcher activity,
+absence of INTERNET, `zipalign -c -P 16 4` and `apksigner verify --min-sdk-version 21`.
+Publish as `linkigram-lite-tdlib-api21-jni-probe`. On API 21 and 22 and modern
+Android, record OS, process ABI, cold start and rotation results. Expected:
+`TDLib 1.8.72 · ba53e6ae`, `JNI работает` and `Вход заблокирован`. Cover both
+32-bit ARMv7 and 64-bit ARM64 processes. A successful ELF audit alone is insufficient.

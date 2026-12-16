@@ -1,12 +1,16 @@
 package org.linkigram.lite;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import org.drinkless.tdlib.JsonClient;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.linkigram.lite.transport.ConnectionGate;
 
 /** Offline startup shell. No TDLib client or authorization is created here. */
@@ -21,8 +25,20 @@ public final class MainActivity extends Activity {
         int padding = (int) (24 * getResources().getDisplayMetrics().density);
         content.setPadding(padding, padding, padding, padding);
         addText(content, "LinkiGram Lite", 28);
-        addText(content, "Основа нового клиента · 0.1", 18);
-        addText(content, "Цель: Android 5.0+, ARMv7 и ARM64. Поддержка пока не подтверждена на устройстве.", 16);
+        addText(content, BuildConfig.NATIVE_PROBE ? "Проверка TDLib" : "Основа нового клиента · 0.1", 18);
+        addText(content, "Android " + Build.VERSION.RELEASE + " · API " + Build.VERSION.SDK_INT, 16);
+        if (BuildConfig.NATIVE_PROBE) {
+            TextView status = addText(content, "Загрузка библиотеки…", 16);
+            new Thread(() -> {
+                String result = TdProbe.check(MainActivity::readOption,
+                        BuildConfig.TD_VERSION, BuildConfig.TD_REVISION);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) status.setText(result);
+                });
+            }, "Lite-TDLib-check").start();
+        } else {
+            addText(content, "В этой сборке нет библиотеки TDLib.", 16);
+        }
         addText(content, gate.canAuthorize() ? "Подключение разрешено" : "Вход заблокирован", 22);
         addText(content, "Совместимый обход ещё не подключён и не проверен. Прямое подключение отключено. "
                 + "Этот прототип не запрашивает номер телефона и не выходит в сеть.", 16);
@@ -31,12 +47,22 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private void addText(LinearLayout parent, String value, int size) {
+    private static String readOption(String request) throws JSONException {
+        String json = JsonClient.execute(request);
+        if (json == null) return null;
+        JSONObject result = new JSONObject(json);
+        Object value = result.opt("value");
+        return "optionValueString".equals(result.opt("@type")) && value instanceof String
+                ? (String) value : null;
+    }
+
+    private TextView addText(LinearLayout parent, String value, int size) {
         TextView text = new TextView(this);
         text.setText(value);
         text.setTextSize(size);
         text.setTextDirection(View.TEXT_DIRECTION_LOCALE);
         text.setPadding(0, 0, 0, (int) (16 * getResources().getDisplayMetrics().density));
         parent.addView(text);
+        return text;
     }
 }

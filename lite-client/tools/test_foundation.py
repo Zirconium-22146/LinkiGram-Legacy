@@ -4,6 +4,8 @@ from pathlib import Path
 import json
 import subprocess
 import tempfile
+import sys
+import re
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +36,12 @@ assert lock["tdlib"]["interface"] == "JSONJava"
 wrapper = (ROOT / "gradle/wrapper/gradle-wrapper.properties").read_text()
 assert "gradle-8.9-bin.zip" in wrapper and "distributionSha256Sum=" in wrapper
 activity = (ROOT / "app/src/main/java/org/linkigram/lite/MainActivity.java").read_text()
-assert "JsonClient" not in activity
+assert 'if (BuildConfig.NATIVE_PROBE)' in activity
+assert 'JsonClient.execute(request)' in activity
+for java in (ROOT / 'app/src/main/java/org/linkigram').rglob('*.java'):
+    assert not re.search(r'\b(createClientId|send|receive)\s*\(', java.read_text()), java
+assert set(lock['android']['abis']) == {'arm64-v8a', 'armeabi-v7a'}
+assert re.fullmatch('[a-f0-9]{64}', lock['openssl']['sha256'])
 source = ROOT / "app/src/main/java/org/linkigram/lite/transport/ConnectionGate.java"
 with tempfile.TemporaryDirectory(prefix="lite-foundation-") as temp:
     directory = Path(temp)
@@ -58,3 +65,4 @@ public class GateTest {
     subprocess.run(["javac", "--release", "8", "-d", temp, str(source), str(harness)], check=True)
     subprocess.run(["java", "-cp", temp, "GateTest"], check=True)
 print("PASS: offline manifest, independent identity, signing contract, native pin and production deny gate")
+subprocess.run([sys.executable, str(ROOT / 'tools/test_probe.py')], check=True)

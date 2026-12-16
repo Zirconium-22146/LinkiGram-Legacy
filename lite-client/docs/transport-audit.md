@@ -8,10 +8,12 @@ JSONJava builds the native `tdjni` target and exposes `JsonClient` in
 `org.drinkless.tdlib`. This is a feasible build route, not proof of API 21 support.
 
 Do not run the scripts with defaults: their OpenSSL default is 1.1.1w (obsolete),
-minimum API is 16, and they include x86. Select a maintained OpenSSL revision,
-pin its source integrity and build both ARM ABIs at API 21. Audit JNI library
-names, generated outputs, libc++ symbols, ELF dependencies and page alignment.
-Native binaries are not vendored or loaded by the current startup shell.
+minimum API is 16, and they include x86. `native/build.py` uses the upstream
+CMake project with OpenSSL 3.5.10 (archive SHA-256 in `dependencies.json`),
+API 21 and static libc++. `native/verify.py` checks the machine type, JNI_OnLoad,
+direct dependencies and strong imports against NDK stubs, plus ARM64 segment
+alignment. These checks cannot detect every runtime failure, including dynamic
+symbol lookups. Only the offline debug probe loads `libtdjsonjava.so`.
 
 ## Preserve working Legacy behavior
 

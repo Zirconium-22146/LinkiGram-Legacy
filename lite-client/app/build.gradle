@@ -3,10 +3,15 @@ plugins { id 'com.android.application' }
 def signingEnv = ['LITE_KEYSTORE_PATH', 'LITE_KEYSTORE_PASSWORD',
                   'LITE_KEY_ALIAS', 'LITE_KEY_PASSWORD']
 def hasLiteSigning = signingEnv.every { System.getenv(it)?.trim() }
+def td = new groovy.json.JsonSlurper().parse(rootProject.file('native/dependencies.json')).tdlib
+def probe = providers.gradleProperty('liteNative').orElse('false').get()
+if (!(probe in ['true', 'false'])) throw new GradleException('liteNative must be true or false')
+def nativeDir = rootProject.file('.native/package')
 
 android {
     namespace 'org.linkigram.lite'
     compileSdk 35
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'org.linkigram.lite'
         minSdk 21
@@ -14,6 +19,9 @@ android {
         versionCode 1
         versionName '0.1.0-foundation'
         ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+        buildConfigField 'boolean', 'NATIVE_PROBE', 'false'
+        buildConfigField 'String', 'TD_VERSION', '"' + td.version + '"'
+        buildConfigField 'String', 'TD_REVISION', '"' + td.revision + '"'
     }
     signingConfigs {
         if (hasLiteSigning) {
@@ -26,18 +34,39 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix '.debug' }
+        debug {
+            applicationIdSuffix '.debug'
+            if (probe == 'true') {
+                applicationIdSuffix '.nativeprobe.debug'
+                versionNameSuffix '-jni'
+                buildConfigField 'boolean', 'NATIVE_PROBE', 'true'
+            }
+        }
         release {
             if (hasLiteSigning) signingConfig signingConfigs.liteRelease
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    if (probe == 'true') {
+        sourceSets.debug.jniLibs.srcDir new File(nativeDir, 'jniLibs')
+        sourceSets.debug.assets.srcDir new File(nativeDir, 'assets')
+        // Upstream already stripped this binary. Keep the exact audited bytes.
+        packaging.jniLibs.keepDebugSymbols += ['**/libtdjsonjava.so']
+    }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
     lint { abortOnError true; checkReleaseBuilds true }
+}
+
+if (probe == 'true') {
+    def verifyPayload = tasks.register('verifyNativePayload', Exec) {
+        workingDir rootProject.projectDir
+        commandLine 'python3', 'native/verify.py', 'payload'
+    }
+    tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn verifyPayload }
 }
 
 // Release must never silently use the Legacy key, debug key, or no key.
