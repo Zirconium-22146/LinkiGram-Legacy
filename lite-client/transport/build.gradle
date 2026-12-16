@@ -7,4 +7,14 @@ java {
 
 dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // Android supplies org.json at runtime. Only the host tests need the jar.
+    compileOnly 'org.json:json:20250517'
+    testImplementation 'org.json:json:20250517'
 }
+
+tasks.register('checkProxyStartup', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.linkigram.lite.transport.ProxyStartupTest'
+}
+tasks.named('check') { dependsOn 'checkProxyStartup' }

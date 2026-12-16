@@ -69,8 +69,8 @@ if (probe == 'true') {
     tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn verifyPayload }
 }
 
-// Compile the future WSS adapter in CI without packaging it in offline APKs.
-tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn ':transport:compileJava' }
+// Exercise routing independently of the offline Android manifest.
+tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn ':transport:checkProxyStartup' }
 
 // Release must never silently use the Legacy key, debug key, or no key.
 tasks.configureEach {

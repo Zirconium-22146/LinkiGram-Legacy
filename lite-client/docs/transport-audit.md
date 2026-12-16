@@ -65,6 +65,15 @@ the nested `proxy` object first; do not wait for replies before parameters.
 Check `addedProxy.is_enabled`, id, host, port, proxy type and secret again via
 `getProxies` before allowing a network type. Never pass null to `pingProxy`.
 
+`ProxyStartup` implements this sequence in the isolated transport module. The
+adapter must enqueue requests, pass replies from a single receive loop, call
+`tick(System.nanoTime())` on idle iterations, and close on listener failure.
+The 45-second deadline covers initialization through a second `getProxies`
+after the explicit ping. Loss of the listener, a changed `enabled_proxy_id`
+or a closing client revokes the port. Wait for `authorizationStateClosed`
+before another attempt. `READY` describes routing only, never account state.
+`:transport:checkProxyStartup` uses a fake TDLib adapter and real local bind.
+
 TLS on Android 5 (certificate store, SNI, TLS 1.2, certificate validation) must be
 explicitly tested. Never fix it with trust-all certificates or disabled hostname
 verification. Measure the actual native + transport APK size before advertising

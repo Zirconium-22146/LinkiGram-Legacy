@@ -50,6 +50,10 @@ public final class LoopbackBridge implements Closeable {
 
     public int port() { return listener.getLocalPort(); }
 
+    synchronized boolean isListening() {
+        return !closed && accepting && listener.isBound() && !listener.isClosed();
+    }
+
     synchronized String proxySecret() {
         if (closed) throw new IllegalStateException("Closed");
         StringBuilder out = new StringBuilder("dd");
