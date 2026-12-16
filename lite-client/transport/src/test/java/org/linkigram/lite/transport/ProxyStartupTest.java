@@ -100,6 +100,7 @@ public final class ProxyStartupTest {
     }
 
     public static void main(String[] args) throws Exception {
+        ChatStoreTest.runTests();
         ClientLoopTest.runTests();
         try (Test t = new Test()) {
             LiteSession s = t.session;
@@ -145,9 +146,17 @@ public final class ProxyStartupTest {
                     .put("@extra",t.calls.get(7).get("@extra")), 4));
             check(s.history(id, 0) && !s.sendText(id, "   "));
             check(t.call(10, "getChatHistory").getLong("chat_id") == id);
+            JSONObject page = type("messages").put("messages", new JSONArray()).put("@client_id",17)
+                    .put("@extra", t.calls.get(10).get("@extra"));
+            check(s.receive(page, 5) && page.getLong("lite_chat_id") == id);
+            check(!s.receive(page, 5));
             check(s.sendText(id, "Привет 👋"));
             check(t.call(11, "sendMessage").getJSONObject("input_message_content")
                     .getJSONObject("text").getString("text").equals("Привет 👋"));
+            JSONObject error = type("error").put("code", 400).put("@client_id",17)
+                    .put("@extra", t.calls.get(11).get("@extra"));
+            check(s.receive(error, 5) && error.getLong("lite_chat_id") == id
+                    && "sendMessage".equals(error.getString("lite_method")));
             check(!s.receive(type("updateNewMessage").put("@client_id", 99), 5));
             check(s.receive(type("updateNewMessage").put("@client_id", 17), 6));
             s.receive(t.update(type("optionValueEmpty")), 7);

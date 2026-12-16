@@ -17,7 +17,17 @@ public final class LiteSession implements Closeable {
     private long sequence;
     private boolean loadingStarted;
     private int lastError;
-    private final Map<String, String> requests = new LinkedHashMap<>();
+    private final Map<String, Pending> requests = new LinkedHashMap<>();
+
+    // Keep routing metadata only. Never hold the original request or message body.
+    private static final class Pending {
+        final String method;
+        final long chat;
+        Pending(JSONObject request) {
+            method = request.optString("@type");
+            chat = request.optLong("chat_id");
+        }
+    }
 
     LiteSession(ProxyStartup route, int clientId) {
         this.clientId = clientId;
@@ -85,7 +95,7 @@ public final class LiteSession implements Closeable {
         if (step() != Step.CHATS || requests.size() >= 128) return false;
         String token = "lite-chat:" + clientId + ":" + (++sequence);
         if (!route.submitVerified(request.put("@extra", token))) return false;
-        requests.put(token, request.optString("@type"));
+        requests.put(token, new Pending(request));
         return true;
     }
 
@@ -98,8 +108,12 @@ public final class LiteSession implements Closeable {
                 .put("from_message_id", before).put("offset", 0).put("limit", 40).put("only_local", false));
     }
 
+    static boolean validText(long chatId, String text) {
+        return chatId != 0 && text != null && !text.trim().isEmpty() && text.length() <= 4096;
+    }
+
     public boolean sendText(long chatId, String text) throws JSONException {
-        if (chatId == 0 || text == null || text.trim().isEmpty() || text.length() > 4096) return false;
+        if (!validText(chatId, text)) return false;
         JSONObject formatted = type("formattedText").put("text", text).put("entities", new JSONArray());
         return chatRequest(type("sendMessage").put("chat_id", chatId)
                 .put("input_message_content", type("inputMessageText").put("text", formatted)));
@@ -130,10 +144,14 @@ public final class LiteSession implements Closeable {
         }
         if (routing) return false;
         String token = event.optString("@extra", "");
-        String request = requests.remove(token);
-        if (event.has("@extra") && request == null) return false;
-        if (!kind.startsWith("update") && request == null) return false;
+        Pending pending = requests.remove(token);
+        if (pending == null && (event.has("@extra") || !kind.startsWith("update"))) return false;
+        String request = pending == null ? null : pending.method;
         if ("loadChats".equals(request) && "error".equals(kind) && event.optInt("code") == 404) return false;
+        if (pending != null) {
+            // Even empty history pages and errors must be associated with the originating chat.
+            event.put("lite_chat_id", pending.chat).put("lite_method", request);
+        }
         switch (kind) {
             case "chats":
                 if (!"getChats".equals(request)) return false;
@@ -143,7 +161,10 @@ public final class LiteSession implements Closeable {
                     if (id != 0 && !chatRequest(type("getChat").put("chat_id", id))) break;
                 }
                 return false;
-            case "chat": case "messages": case "message": case "updateNewChat":
+            case "chat": return "getChat".equals(request) && pending.chat == event.optLong("id");
+            case "messages": return "getChatHistory".equals(request);
+            case "message": return "sendMessage".equals(request) && pending.chat == event.optLong("chat_id");
+            case "updateNewChat": case "updateChatReadInbox": case "updateChatDraftMessage":
             case "updateChatTitle": case "updateChatPosition": case "updateChatLastMessage":
             case "updateNewMessage": case "updateMessageSendSucceeded": case "updateMessageSendFailed":
             case "updateMessageContent": case "updateDeleteMessages": case "error": return true;

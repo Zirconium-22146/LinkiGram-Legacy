@@ -42,6 +42,14 @@ android {
                 buildConfigField 'boolean', 'NATIVE_PROBE', 'true'
             }
         }
+        // Compile the future client against the real Android SDK. No native payload,
+        // network permission or Telegram API credentials in this build type.
+        clientCheck {
+            applicationIdSuffix '.clientcheck'
+            matchingFallbacks = ['debug']
+            buildConfigField 'int', 'LITE_API_ID', '0'
+            buildConfigField 'String', 'LITE_API_HASH', '""'
+        }
         release {
             if (hasLiteSigning) signingConfig signingConfigs.liteRelease
             minifyEnabled false
@@ -69,8 +77,12 @@ if (probe == 'true') {
     tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn verifyPayload }
 }
 
-// Exercise routing independently of the offline Android manifest.
-tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn ':transport:checkProxyStartup' }
+dependencies { clientCheckImplementation project(':transport') }
+
+// Check integration on the existing offline CI job, without packaging it into debug.
+tasks.matching { it.name == 'preDebugBuild' }.configureEach {
+    dependsOn ':transport:checkProxyStartup', 'compileClientCheckJavaWithJavac'
+}
 
 // Release must never silently use the Legacy key, debug key, or no key.
 tasks.configureEach {

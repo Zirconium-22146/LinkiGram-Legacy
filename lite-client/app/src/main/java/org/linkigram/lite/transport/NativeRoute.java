@@ -4,7 +4,7 @@ package org.linkigram.lite.transport;
 public final class NativeRoute {
     private NativeRoute() { }
 
-    private static native boolean changePort(int expected, int next);
+    static native boolean changePort(int expected, int next);
 
     // A probe must have a loaded guard and no installed route. Invalid transitions
     // are rejected by the guard; this check cannot open a port.

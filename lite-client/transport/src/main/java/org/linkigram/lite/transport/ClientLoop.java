@@ -66,8 +66,13 @@ public final class ClientLoop implements Closeable, Runnable {
         return !stopping && step == LiteSession.Step.CHATS && actions.offer(s -> s.history(chat, before));
     }
 
+    public synchronized boolean moreChats() {
+        return !stopping && step == LiteSession.Step.CHATS && actions.offer(LiteSession::loadChats);
+    }
+
     public synchronized boolean sendText(long chat, String value) {
-        return !stopping && step == LiteSession.Step.CHATS && actions.offer(s -> s.sendText(chat, value));
+        return !stopping && step == LiteSession.Step.CHATS && LiteSession.validText(chat, value)
+                && actions.offer(s -> s.sendText(chat, value));
     }
 
     @Override public synchronized void close() {

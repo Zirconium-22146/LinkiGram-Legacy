@@ -4,6 +4,12 @@ Two **offline debug builds**: a small startup scaffold and an opt-in JNI probe.
 Neither provides login, chats or a working transport. Android 5 runtime acceptance is pending.
 Legacy and its existing Lite workflow are intentionally unchanged.
 
+The `clientCheck` build type compiles the Android integration separately. Its
+launcher is disabled at the controller level (API ID zero, no credentials, no
+native payload or INTERNET permission). `preDebugBuild` also compiles this code
+against Android 35. Only the offline scaffold or probe is distributed by CI.
+See [integration checks](docs/client-check.md).
+
 ## Build on GitHub Actions only
 
 Independent project: AGP 8.7.3 / Gradle 8.9 / JDK 17 / compile SDK 35; API 21 minimum.

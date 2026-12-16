@@ -12,7 +12,8 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 manifest = ET.parse(ROOT / "app/src/main/AndroidManifest.xml").getroot()
-assert not manifest.findall("uses-permission"), "Foundation must stay offline"
+for path in (ROOT / 'app/src').rglob('AndroidManifest.xml'):
+    assert not any(x.tag.startswith('uses-permission') for x in ET.parse(path).getroot()), path
 app = manifest.find("application")
 assert app.get(ANDROID + "allowBackup") == "false"
 assert app.get(ANDROID + "usesCleartextTraffic") == "false"
@@ -21,6 +22,9 @@ build = (ROOT / "app/build.gradle").read_text()
 assert "applicationId 'org.linkigram.lite'" in build
 assert "applicationIdSuffix '.debug'" in build
 assert "minSdk 21" in build
+assert "clientCheckImplementation project(':transport')" in build
+assert "'compileClientCheckJavaWithJavac'" in build
+assert "'LITE_API_ID', '0'" in build
 for abi in ("armeabi-v7a", "arm64-v8a"):
     assert abi in build
 for name in ("LITE_KEYSTORE_PATH", "LITE_KEYSTORE_PASSWORD", "LITE_KEY_ALIAS", "LITE_KEY_PASSWORD"):
