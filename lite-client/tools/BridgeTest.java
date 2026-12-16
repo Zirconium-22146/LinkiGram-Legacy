@@ -8,6 +8,7 @@ import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -121,6 +122,23 @@ public final class BridgeTest {
             bridge.close();
             check(bridge.awaitStopped(2000) && failures.get() == 0);
         }
-        System.out.println("PASS: loopback, invalid DC/secret, WSS media retry, three formats and bidirectional frames");
+        CountDownLatch dialing = new CountDownLatch(1), cancelled = new CountDownLatch(1);
+        LoopbackBridge.Dialer stalled = (host, receiver) -> {
+            dialing.countDown();
+            try { new CountDownLatch(1).await(10, TimeUnit.SECONDS); }
+            catch (InterruptedException stopped) { cancelled.countDown(); }
+            throw new IOException("Cancelled");
+        };
+        try (LoopbackBridge bridge = new LoopbackBridge(stalled, failures::incrementAndGet);
+             Socket local = connect(bridge)) {
+            byte[] key = new byte[16];
+            String hex = bridge.proxySecret();
+            for (int i = 0; i < 16; i++) key[i] = (byte)Integer.parseInt(hex.substring(2+i*2,4+i*2),16);
+            local.getOutputStream().write(wire(localHeader((short)2, 0xdddddddd), key, new byte[0]));
+            check(dialing.await(3, TimeUnit.SECONDS));
+            bridge.close();
+            check(bridge.awaitStopped(2000) && cancelled.getCount() == 0 && failures.get() == 0);
+        }
+        System.out.println("PASS: loopback, invalid DC/secret, WSS retry, three formats, bidirectional frames and dial cancellation");
     }
 }

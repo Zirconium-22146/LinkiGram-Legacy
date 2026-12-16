@@ -3,7 +3,6 @@ package org.linkigram.lite.transport;
 import java.io.IOException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -28,34 +27,45 @@ public final class WssDialer implements LoopbackBridge.Dialer {
         Stream events = new Stream(receiver);
         WebSocket socket = client.newWebSocket(request, events);
         try {
-            if (events.ready.await(10, TimeUnit.SECONDS) && events.connected.get()) return events;
+            if (events.ready.await(10, TimeUnit.SECONDS) && events.claim()) return events;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        socket.cancel();
+        events.abandon(socket);
         throw new IOException("WSS startup failed");
     }
 
     private static final class Stream extends WebSocketListener implements LoopbackBridge.Channel {
         final CountDownLatch ready = new CountDownLatch(1);
-        final AtomicBoolean connected = new AtomicBoolean();
+        private boolean discarded;
+        private volatile boolean claimed;
         final LoopbackBridge.Receiver receiver;
         volatile WebSocket socket;
 
         Stream(LoopbackBridge.Receiver receiver) { this.receiver = receiver; }
 
-        @Override public void onOpen(WebSocket ws, Response response) {
-            if (!"binary".equals(response.header("Sec-WebSocket-Protocol"))) {
+        synchronized boolean claim() {
+            claimed = socket != null && !discarded;
+            return claimed;
+        }
+
+        synchronized void abandon(WebSocket ws) {
+            discarded = true;
+            claimed = false;
+            ws.cancel();
+        }
+
+        @Override public synchronized void onOpen(WebSocket ws, Response response) {
+            if (discarded || !"binary".equals(response.header("Sec-WebSocket-Protocol"))) {
                 ws.cancel();
             } else {
                 socket = ws;
-                connected.set(true);
             }
             ready.countDown();
         }
 
         @Override public void onMessage(WebSocket ws, ByteString bytes) {
-            if (!connected.get()) return;
+            if (!claimed) return;
             try { receiver.deliver(bytes.toByteArray()); }
             catch (IOException | RuntimeException error) { fail(ws); }
         }
@@ -65,18 +75,22 @@ public final class WssDialer implements LoopbackBridge.Dialer {
         @Override public void onFailure(WebSocket ws, Throwable error, Response response) { fail(ws); }
 
         private void fail(WebSocket ws) {
-            boolean notify = connected.getAndSet(false);
+            boolean notify;
+            synchronized (this) {
+                notify = claimed;
+                claimed = false;
+                discarded = true;
+            }
             ready.countDown();
             ws.cancel();
             if (notify) receiver.failed();
         }
 
         @Override public void write(byte[] frame) throws IOException {
-            if (!connected.get() || !socket.send(ByteString.of(frame))) throw new IOException("Closed WSS");
+            if (!claimed || !socket.send(ByteString.of(frame))) throw new IOException("Closed WSS");
         }
         @Override public void close() {
-            connected.set(false);
-            socket.cancel();
+            abandon(socket);
         }
     }
 }

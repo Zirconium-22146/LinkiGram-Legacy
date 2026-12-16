@@ -33,6 +33,7 @@ public final class LoopbackBridge implements Closeable {
     private final Runnable failed;
     private final Dialer dialer;
     private boolean closed;
+    private boolean accepting = true;
 
     LoopbackBridge(Dialer dialer, Runnable failed) throws IOException {
         this.dialer = dialer;
@@ -74,7 +75,12 @@ public final class LoopbackBridge implements Closeable {
             synchronized (this) { if (closed) return; }
             close();
             failed.run();
-        } finally { stopped.countDown(); }
+        } finally {
+            synchronized (this) {
+                accepting = false;
+                if (sessions.isEmpty()) stopped.countDown();
+            }
+        }
     }
 
     @Override public void close() {
@@ -98,9 +104,11 @@ public final class LoopbackBridge implements Closeable {
         final byte[] key;
         volatile Channel channel;
         volatile Relay relay;
+        volatile Thread worker;
         Session(Socket socket, byte[] key) { this.socket = socket; this.key = key; }
 
         @Override public void run() {
+            worker = Thread.currentThread();
             try {
                 socket.setSoTimeout(5000);
                 DataInputStream input = new DataInputStream(socket.getInputStream());
@@ -122,7 +130,10 @@ public final class LoopbackBridge implements Closeable {
             } finally {
                 Arrays.fill(key, (byte) 0);
                 failed();
-                synchronized (LoopbackBridge.this) { sessions.remove(this); }
+                synchronized (LoopbackBridge.this) {
+                    sessions.remove(this);
+                    if (!accepting && sessions.isEmpty()) stopped.countDown();
+                }
             }
         }
 
@@ -133,6 +144,8 @@ public final class LoopbackBridge implements Closeable {
 
         @Override public void failed() {
             try { socket.close(); } catch (IOException ignored) { }
+            Thread thread = worker;
+            if (thread != null && thread != Thread.currentThread()) thread.interrupt();
             Channel current = channel;
             if (current != null) try { current.close(); } catch (IOException ignored) { }
         }
