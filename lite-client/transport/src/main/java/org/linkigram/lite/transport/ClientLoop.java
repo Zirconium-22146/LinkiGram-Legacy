@@ -63,7 +63,22 @@ public final class ClientLoop implements Closeable, Runnable {
     }
 
     public synchronized boolean history(long chat, long before) {
-        return !stopping && step == LiteSession.Step.CHATS && actions.offer(s -> s.history(chat, before));
+        return history(chat, before, 0);
+    }
+
+    public synchronized boolean history(long chat, long before, long page) {
+        return !stopping && step == LiteSession.Step.CHATS && chat != 0 && before >= 0
+                && actions.offer(s -> {
+                    if (!s.history(chat, before, page)) {
+                        observer.chat(rejected("getChatHistory", chat).put("lite_page", page));
+                    }
+                    return true;
+                });
+    }
+
+    private static JSONObject rejected(String method, long chat) throws JSONException {
+        return new JSONObject().put("@type", "error").put("code", -3)
+                .put("lite_chat_id", chat).put("lite_method", method);
     }
 
     public synchronized boolean moreChats() {
@@ -72,7 +87,10 @@ public final class ClientLoop implements Closeable, Runnable {
 
     public synchronized boolean sendText(long chat, String value) {
         return !stopping && step == LiteSession.Step.CHATS && LiteSession.validText(chat, value)
-                && actions.offer(s -> s.sendText(chat, value));
+                && actions.offer(s -> {
+                    if (!s.sendText(chat, value)) observer.chat(rejected("sendMessage", chat));
+                    return true;
+                });
     }
 
     @Override public synchronized void close() {

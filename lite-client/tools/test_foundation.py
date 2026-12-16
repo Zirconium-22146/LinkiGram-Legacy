@@ -23,6 +23,11 @@ assert "applicationId 'org.linkigram.lite'" in build
 assert "applicationIdSuffix '.debug'" in build
 assert "minSdk 21" in build
 assert "clientCheckImplementation project(':transport')" in build
+assert "debugImplementation project(':chat-model')" in build
+assert "debugImplementation project(':transport')" not in build
+for source in ('app/src/preview', 'app/src/chatUi', 'chat-model/src/main'):
+    for java in (ROOT / source).rglob('*.java'):
+        assert not re.search(r'\b(JsonClient|ClientLoop|NativeRoute|okhttp3|java\.net)\b', java.read_text()), java
 assert "'compileClientCheckJavaWithJavac'" in build
 assert "'LITE_API_ID', '0'" in build
 for abi in ("armeabi-v7a", "arm64-v8a"):

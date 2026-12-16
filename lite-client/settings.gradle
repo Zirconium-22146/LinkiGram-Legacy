@@ -8,3 +8,4 @@ dependencyResolutionManagement {
 rootProject.name = 'LinkiGramLite'
 include ':app'
 include ':transport'
+include ':chat-model'

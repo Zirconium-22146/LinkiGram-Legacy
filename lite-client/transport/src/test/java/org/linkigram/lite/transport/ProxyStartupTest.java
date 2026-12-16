@@ -100,6 +100,7 @@ public final class ProxyStartupTest {
     }
 
     public static void main(String[] args) throws Exception {
+        org.linkigram.lite.PreviewTest.runTests();
         ChatStoreTest.runTests();
         ClientLoopTest.runTests();
         try (Test t = new Test()) {
@@ -144,11 +145,13 @@ public final class ProxyStartupTest {
             check(t.calls.size() == 10);
             check(!s.receive(type("error").put("code",404).put("@client_id",17)
                     .put("@extra",t.calls.get(7).get("@extra")), 4));
-            check(s.history(id, 0) && !s.sendText(id, "   "));
+            check(s.history(id, 1234, 77) && !s.sendText(id, "   "));
             check(t.call(10, "getChatHistory").getLong("chat_id") == id);
+            check(!t.calls.get(10).has("lite_page") && t.calls.get(10).getLong("from_message_id") == 1234);
             JSONObject page = type("messages").put("messages", new JSONArray()).put("@client_id",17)
                     .put("@extra", t.calls.get(10).get("@extra"));
             check(s.receive(page, 5) && page.getLong("lite_chat_id") == id);
+            check(page.getLong("lite_page") == 77 && page.getLong("lite_before") == 1234);
             check(!s.receive(page, 5));
             check(s.sendText(id, "Привет 👋"));
             check(t.call(11, "sendMessage").getJSONObject("input_message_content")

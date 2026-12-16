@@ -9,7 +9,7 @@ import java.util.TreeMap;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Main-thread projection. Retain only chat summaries and one open conversation. */
+/** Shared, network-independent projection of summaries and one open conversation. */
 public final class ChatStore {
     public static final class Chat {
         public final long id;
@@ -72,10 +72,29 @@ public final class ChatStore {
     private final Map<Long, Chat> chats = new HashMap<>();
     private final TreeMap<Long, Message> messages = new TreeMap<>();
     private long selected;
+    private long page;
+    private boolean loading;
     private boolean exhausted;
 
     public Chat current() { return chats.get(selected); }
     public boolean exhausted() { return exhausted; }
+    public boolean loading() { return loading; }
+    public long beginPage() {
+        if (selected == 0 || loading || exhausted) throw new IllegalStateException();
+        loading = true;
+        return ++page;
+    }
+    public void cancelPage() { loading = false; }
+
+    /** Match the individual request, including when the same chat is reopened. */
+    public boolean acceptPage(JSONObject event) {
+        if (!loading || event.optLong("lite_page") != page || selected != event.optLong("lite_chat_id")) {
+            return false;
+        }
+        loading = false;
+        if ("messages".equals(event.opt("@type"))) apply(event);
+        return true;
+    }
     public long oldest() { return messages.isEmpty() ? 0 : messages.firstKey(); }
     public List<Message> messages() { return new ArrayList<>(messages.values()); }
     public List<Chat> chats() {
@@ -88,6 +107,7 @@ public final class ChatStore {
 
     public void select(long id) {
         selected = chats.containsKey(id) ? id : 0;
+        loading = false;
         messages.clear();
         exhausted = false;
     }
@@ -138,8 +158,10 @@ public final class ChatStore {
                 if (selected == 0 || selected != event.optLong("lite_chat_id")) return;
                 JSONArray page = event.optJSONArray("messages");
                 if (page == null) return;
-                if (page.length() == 0) exhausted = true;
+                long before = event.optLong("lite_before");
                 for (int i = 0; i < page.length(); i++) append(page.optJSONObject(i), 0, false, true);
+                // TDLib's offset 0 can include the cursor itself on the final page.
+                exhausted = page.length() == 0 || (before > 0 && oldest() >= before);
                 break;
             case "message": case "updateNewMessage": case "updateMessageSendSucceeded":
             case "updateMessageSendFailed":

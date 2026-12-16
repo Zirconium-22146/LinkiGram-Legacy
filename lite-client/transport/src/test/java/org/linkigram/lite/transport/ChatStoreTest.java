@@ -50,6 +50,22 @@ final class ChatStoreTest {
         s.select(b);
         s.apply(history);
         check(s.messages().isEmpty());
+        s.select(a);
+        long abandoned = s.beginPage();
+        s.select(0);
+        s.select(a);
+        long reopened = s.beginPage();
+        check(!s.acceptPage(history.put("lite_page", abandoned)));
+        check(s.loading() && s.messages().isEmpty());
+        check(s.acceptPage(history.put("lite_page", reopened)));
+        check(!s.loading() && !s.exhausted() && s.oldest() == 42);
+        check(!s.acceptPage(history));
+        long retry = s.beginPage();
+        check(s.acceptPage(type("error").put("lite_chat_id", a).put("lite_page", retry)));
+        check(!s.loading() && !s.exhausted());
+        check(s.acceptPage(type("messages").put("lite_chat_id", a).put("lite_page", s.beginPage())
+                .put("lite_before", 42).put("messages", new JSONArray().put(message(a, 42)))));
+        check(s.exhausted() && !s.loading() && s.messages().size() == 2);
         s.clear();
         check(s.current() == null && s.chats().isEmpty());
         System.out.println("PASS: exact chat ordering, history isolation, edits, deduplication, sends and deletes");

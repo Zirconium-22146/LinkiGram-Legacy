@@ -1,13 +1,14 @@
 # LinkiGram Lite — isolated foundation
 
-Two **offline debug builds**: a small startup scaffold and an opt-in JNI probe.
-Neither provides login, chats or a working transport. Android 5 runtime acceptance is pending.
+Two **offline debug builds**: an interactive chat preview and an opt-in JNI probe.
+The default preview uses local fixtures and shares its Views and chat model with
+`clientCheck`. It has no login or network access. Android 5 runtime acceptance is pending.
 Legacy and its existing Lite workflow are intentionally unchanged.
 
 The `clientCheck` build type compiles the Android integration separately. Its
 launcher is disabled at the controller level (API ID zero, no credentials, no
 native payload or INTERNET permission). `preDebugBuild` also compiles this code
-against Android 35. Only the offline scaffold or probe is distributed by CI.
+against Android 35. Only the offline preview or probe is distributed by CI.
 See [integration checks](docs/client-check.md).
 
 ## Build on GitHub Actions only
@@ -22,7 +23,7 @@ cd lite-client
 
 Release: `./gradlew :app:lintRelease :app:assembleRelease`, with the four dedicated
 signing environment variables described in [docs/signing.md](docs/signing.md).
-The separate `lite-foundation.yml` workflow builds the offline debug scaffold. The existing
+The separate `lite-foundation.yml` workflow builds the offline debug preview. The existing
 Lite workflow **still builds the old API-24 client**, even if its PR check is green.
 
 ## Milestones

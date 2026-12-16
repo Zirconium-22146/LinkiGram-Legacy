@@ -1,4 +1,10 @@
-# Lite CI — offline scaffold and JNI probe
+# Lite CI — offline chat preview and JNI probe
+
+The default debug launcher is `PreviewActivity`. Check the “Демо · без сети”
+label, open a chat, type a draft, rotate, add a local message, load earlier rows,
+go back and reopen the chat. Closing the demo discards all changes. No login,
+network permission or live transport is included. The JNI build still launches
+`MainActivity` and excludes the preview and chat UI.
 
 The separate `.github/workflows/lite-foundation.yml` builds this offline scaffold
 on relevant PRs targeting `lite`, relevant pushes to `lite` and the foundation

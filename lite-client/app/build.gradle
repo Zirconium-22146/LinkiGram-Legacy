@@ -56,11 +56,16 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
+    sourceSets.clientCheck.java.srcDir 'src/chatUi/java'
     if (probe == 'true') {
         sourceSets.debug.jniLibs.srcDir new File(nativeDir, 'jniLibs')
         sourceSets.debug.assets.srcDir new File(nativeDir, 'assets')
         // Upstream already stripped this binary. Keep the exact audited bytes.
         packaging.jniLibs.keepDebugSymbols += ['**/libtdjsonjava.so']
+    } else {
+        sourceSets.debug.java.srcDir 'src/chatUi/java'
+        sourceSets.debug.java.srcDir 'src/preview/java'
+        sourceSets.debug.manifest.srcFile 'src/preview/AndroidManifest.xml'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
@@ -77,7 +82,10 @@ if (probe == 'true') {
     tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn verifyPayload }
 }
 
-dependencies { clientCheckImplementation project(':transport') }
+dependencies {
+    clientCheckImplementation project(':transport')
+    if (probe != 'true') debugImplementation project(':chat-model')
+}
 
 // Check integration on the existing offline CI job, without packaging it into debug.
 tasks.matching { it.name == 'preDebugBuild' }.configureEach {

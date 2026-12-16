@@ -22,10 +22,12 @@ public final class LiteSession implements Closeable {
     // Keep routing metadata only. Never hold the original request or message body.
     private static final class Pending {
         final String method;
-        final long chat;
-        Pending(JSONObject request) {
+        final long chat, page, before;
+        Pending(JSONObject request, long page) {
             method = request.optString("@type");
             chat = request.optLong("chat_id");
+            this.page = page;
+            before = request.optLong("from_message_id");
         }
     }
 
@@ -92,10 +94,14 @@ public final class LiteSession implements Closeable {
     }
 
     private boolean chatRequest(JSONObject request) throws JSONException {
+        return chatRequest(request, 0);
+    }
+
+    private boolean chatRequest(JSONObject request, long page) throws JSONException {
         if (step() != Step.CHATS || requests.size() >= 128) return false;
         String token = "lite-chat:" + clientId + ":" + (++sequence);
         if (!route.submitVerified(request.put("@extra", token))) return false;
-        requests.put(token, new Pending(request));
+        requests.put(token, new Pending(request, page));
         return true;
     }
 
@@ -104,8 +110,12 @@ public final class LiteSession implements Closeable {
     }
 
     public boolean history(long chatId, long before) throws JSONException {
+        return history(chatId, before, 0);
+    }
+
+    boolean history(long chatId, long before, long page) throws JSONException {
         return chatId != 0 && before >= 0 && chatRequest(type("getChatHistory").put("chat_id", chatId)
-                .put("from_message_id", before).put("offset", 0).put("limit", 40).put("only_local", false));
+                .put("from_message_id", before).put("offset", 0).put("limit", 40).put("only_local", false), page);
     }
 
     static boolean validText(long chatId, String text) {
@@ -151,6 +161,9 @@ public final class LiteSession implements Closeable {
         if (pending != null) {
             // Even empty history pages and errors must be associated with the originating chat.
             event.put("lite_chat_id", pending.chat).put("lite_method", request);
+            if ("getChatHistory".equals(request)) {
+                event.put("lite_page", pending.page).put("lite_before", pending.before);
+            }
         }
         switch (kind) {
             case "chats":

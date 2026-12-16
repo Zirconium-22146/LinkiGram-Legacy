@@ -10,7 +10,7 @@ import org.linkigram.lite.transport.ClientLoop;
 import org.linkigram.lite.transport.LiteSession.Step;
 
 /** Retained across configuration changes. Only the main thread updates the projection. */
-final class ClientController implements ClientLoop.Observer {
+final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile ClientLoop loop;
     private volatile boolean disposed;
@@ -18,7 +18,7 @@ final class ClientController implements ClientLoop.Observer {
     private boolean scheduled;
     final ChatStore store = new ChatStore();
     Step step = Step.ROUTING;
-    boolean busy, historyPending;
+    boolean busy;
     int error;
     String draft = "";
     private long sending;
@@ -54,7 +54,6 @@ final class ClientController implements ClientLoop.Observer {
         store.clear();
         draft = "";
         sending = 0;
-        historyPending = false;
     }
 
     private void render() {
@@ -68,10 +67,6 @@ final class ClientController implements ClientLoop.Observer {
             step = next;
             busy = submitting;
             error = code;
-            if (code == -3) {
-                sending = 0;
-                historyPending = false;
-            }
             render();
         });
     }
@@ -83,8 +78,9 @@ final class ClientController implements ClientLoop.Observer {
             String kind = event.optString("@type");
             String method = event.optString("lite_method", "");
             long chat = event.optLong("lite_chat_id");
+            boolean history = "getChatHistory".equals(method);
+            if (history && !store.acceptPage(event)) return;
             if (chat != 0 && current != null && current.id == chat) {
-                if ("getChatHistory".equals(method)) historyPending = false;
                 if ("sendMessage".equals(method) && sending == chat) {
                     sending = 0;
                     if ("message".equals(kind)) draft = "";
@@ -92,7 +88,7 @@ final class ClientController implements ClientLoop.Observer {
             }
             if ("error".equals(kind)) {
                 if (chat == 0 || (current != null && current.id == chat)) error = event.optInt("code", -3);
-            } else store.apply(event);
+            } else if (!history) store.apply(event);
             // A cold start can deliver hundreds of updates in one frame.
             if (!scheduled) {
                 scheduled = true;
@@ -108,28 +104,32 @@ final class ClientController implements ClientLoop.Observer {
         render();
     }
 
-    void open(long id) {
+    @Override public void open(long id) {
         if (sending != 0) return;
         store.select(id);
         draft = "";
-        historyPending = false;
         error = 0;
         if (store.current() != null) more(); else render();
     }
 
-    void more() {
+    @Override public void more() {
         ChatStore.Chat current = store.current();
-        if (loop == null || historyPending) return;
+        if (loop == null || store.loading() || store.exhausted()) return;
         boolean accepted;
         if (current == null) accepted = loop.moreChats();
-        else accepted = historyPending = loop.history(current.id, store.oldest());
+        else {
+            accepted = loop.history(current.id, store.oldest(), store.beginPage());
+            if (!accepted) store.cancelPage();
+        }
         error = accepted ? 0 : -3;
         render();
     }
 
     boolean sending() { return sending != 0; }
 
-    void send() {
+    @Override public void edit(String text) { draft = text; }
+
+    @Override public void send() {
         ChatStore.Chat current = store.current();
         if (current == null || sending != 0 || loop == null) return;
         if (loop.sendText(current.id, draft)) {
