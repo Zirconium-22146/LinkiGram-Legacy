@@ -8,6 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.linkigram.lite.transport.ChatStore;
+import org.linkigram.lite.transport.Drafts;
 
 /** In-memory fixtures only; no Android context, persistent storage or transport. */
 final class PreviewData {
@@ -30,7 +31,7 @@ final class PreviewData {
             "Посмотрим, что с погодой.", "Вроде обещали солнце ☀️", "Тогда договорились!", "Отлично!"};
     final ChatStore store = new ChatStore();
     private final Map<Long, List<String>> notes = new HashMap<>();
-    private final Map<Long, String> drafts = new HashMap<>();
+    private final Drafts drafts = new Drafts();
     private int shown;
     private long order = 100;
     long selected;
@@ -50,8 +51,8 @@ final class PreviewData {
     }
 
     boolean hasMoreChats() { return shown < CHATS.length; }
-    String draft() { return drafts.containsKey(selected) ? drafts.get(selected) : ""; }
-    void edit(String value) { if (selected != 0) drafts.put(selected, value); }
+    String draft() { return drafts.text(selected); }
+    void edit(String value) { drafts.edit(selected, value); }
 
     void more() {
         try {
@@ -92,7 +93,7 @@ final class PreviewData {
 
     void add() {
         String text = draft();
-        if (selected == 0 || text.trim().isEmpty() || text.length() > 4096) return;
+        if (!drafts.begin(selected)) return;
         try {
             List<String> history = notes.get(selected);
             history.add(text);
@@ -100,7 +101,7 @@ final class PreviewData {
             store.apply(m);
             store.apply(type("updateChatLastMessage").put("chat_id", selected).put("last_message", m)
                     .put("positions", position(++order)));
-            drafts.remove(selected);
+            drafts.finish(selected, 0);
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
     }
 }

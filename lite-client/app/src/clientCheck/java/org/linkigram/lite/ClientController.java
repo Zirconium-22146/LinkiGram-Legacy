@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import org.linkigram.lite.transport.AndroidClient;
 import org.linkigram.lite.transport.ChatStore;
 import org.linkigram.lite.transport.ClientLoop;
+import org.linkigram.lite.transport.Drafts;
 import org.linkigram.lite.transport.LiteSession.Step;
 
 /** Retained across configuration changes. Only the main thread updates the projection. */
@@ -20,8 +21,7 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     Step step = Step.ROUTING;
     boolean busy;
     int error;
-    String draft = "";
-    private long sending;
+    final Drafts drafts = new Drafts();
 
     ClientController(Context app) {
         if (BuildConfig.LITE_API_ID <= 0) {
@@ -52,8 +52,7 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
 
     private void clear() {
         store.clear();
-        draft = "";
-        sending = 0;
+        drafts.clear();
     }
 
     private void render() {
@@ -80,11 +79,8 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
             long chat = event.optLong("lite_chat_id");
             boolean history = "getChatHistory".equals(method);
             if (history && !store.acceptPage(event)) return;
-            if (chat != 0 && current != null && current.id == chat) {
-                if ("sendMessage".equals(method) && sending == chat) {
-                    sending = 0;
-                    if ("message".equals(kind)) draft = "";
-                }
+            if ("sendMessage".equals(method)) {
+                drafts.finish(chat, "message".equals(kind) ? 0 : event.optInt("code", -3));
             }
             if ("error".equals(kind)) {
                 if (chat == 0 || (current != null && current.id == chat)) error = event.optInt("code", -3);
@@ -105,9 +101,7 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     }
 
     @Override public void open(long id) {
-        if (sending != 0) return;
         store.select(id);
-        draft = "";
         error = 0;
         if (store.current() != null) more(); else render();
     }
@@ -125,17 +119,16 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
         render();
     }
 
-    boolean sending() { return sending != 0; }
-
-    @Override public void edit(String text) { draft = text; }
+    @Override public void edit(String text) {
+        ChatStore.Chat current = store.current();
+        if (current != null) drafts.edit(current.id, text);
+    }
 
     @Override public void send() {
         ChatStore.Chat current = store.current();
-        if (current == null || sending != 0 || loop == null) return;
-        if (loop.sendText(current.id, draft)) {
-            sending = current.id;
-            error = 0;
-        } else error = -3;
+        if (current == null || loop == null || !drafts.begin(current.id)) return;
+        error = 0;
+        if (!loop.sendText(current.id, drafts.text(current.id))) drafts.finish(current.id, -3);
         render();
     }
 }

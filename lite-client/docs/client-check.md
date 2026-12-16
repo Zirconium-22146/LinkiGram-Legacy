@@ -12,7 +12,9 @@ bash ./gradlew :transport:checkProxyStartup :app:compileClientCheckJavaWithJavac
 ```
 
 The controller holds only application context during startup. Rotation retains
-the controller, selection and current draft, but not the login form. Finishing
+the controller, selection and per-chat drafts, but not the login form. A pending
+send locks only that chat's draft. An error preserves it for retry. Late history
+pages cannot replace edits or restore messages deleted during the fetch. Finishing
 the activity closes the loop asynchronously. A clean restart uses the Lite-only
 TDLib data directory. A random 32-byte database key lives alongside the data in
 private no-backup storage. This protects the database file in isolation, not an

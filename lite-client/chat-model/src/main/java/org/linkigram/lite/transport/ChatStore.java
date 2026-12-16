@@ -71,6 +71,8 @@ public final class ChatStore {
 
     private final Map<Long, Chat> chats = new HashMap<>();
     private final TreeMap<Long, Message> messages = new TreeMap<>();
+    // A page can race changes to messages that haven't been rendered yet. Null means deleted.
+    private final Map<Long, String> pageChanges = new HashMap<>();
     private long selected;
     private long page;
     private boolean loading;
@@ -84,15 +86,18 @@ public final class ChatStore {
         loading = true;
         return ++page;
     }
-    public void cancelPage() { loading = false; }
+    public void cancelPage() {
+        loading = false;
+        pageChanges.clear();
+    }
 
     /** Match the individual request, including when the same chat is reopened. */
     public boolean acceptPage(JSONObject event) {
         if (!loading || event.optLong("lite_page") != page || selected != event.optLong("lite_chat_id")) {
             return false;
         }
-        loading = false;
         if ("messages".equals(event.opt("@type"))) apply(event);
+        cancelPage();
         return true;
     }
     public long oldest() { return messages.isEmpty() ? 0 : messages.firstKey(); }
@@ -107,7 +112,7 @@ public final class ChatStore {
 
     public void select(long id) {
         selected = chats.containsKey(id) ? id : 0;
-        loading = false;
+        cancelPage();
         messages.clear();
         exhausted = false;
     }
@@ -121,8 +126,17 @@ public final class ChatStore {
         if (m == null || selected == 0 || m.optLong("chat_id") != selected) return;
         long id = m.optLong("id");
         if (id == 0 || (history && messages.containsKey(id))) return;
-        if (oldId != 0) messages.remove(oldId);
-        messages.put(id, new Message(m, failed));
+        if (oldId != 0) {
+            messages.remove(oldId);
+            if (loading) pageChanges.put(oldId, null);
+        }
+        Message row = new Message(m, failed);
+        if (history && pageChanges.containsKey(id)) {
+            String updated = pageChanges.get(id);
+            if (updated == null) return;
+            row.text = updated;
+        }
+        messages.put(id, row);
     }
 
     public void apply(JSONObject event) {
@@ -174,6 +188,9 @@ public final class ChatStore {
                 if (chat != null && chat.lastId == id) chat.preview = summary(value);
                 Message edited = messages.get(id);
                 if (selected == chatId && edited != null) edited.text = value;
+                if (selected == chatId && loading && (!pageChanges.containsKey(id) || pageChanges.get(id) != null)) {
+                    pageChanges.put(id, value);
+                }
                 break;
             case "updateDeleteMessages":
                 if (event.optBoolean("from_cache")) return;
@@ -182,7 +199,10 @@ public final class ChatStore {
                 for (int i = 0; i < ids.length(); i++) {
                     long deleted = ids.optLong(i, 0);
                     if (chat != null && chat.lastId == deleted) chat.last(null);
-                    if (selected == chatId) messages.remove(deleted);
+                    if (selected == chatId) {
+                        messages.remove(deleted);
+                        if (loading) pageChanges.put(deleted, null);
+                    }
                 }
                 break;
         }

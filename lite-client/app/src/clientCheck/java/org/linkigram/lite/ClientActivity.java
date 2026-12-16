@@ -160,7 +160,7 @@ public final class ClientActivity extends Activity {
             chatId = id;
             build();
         }
-        int code = model.error;
+        int code = model.error == 0 ? model.drafts.error(id) : model.error;
         notice.setVisibility(code == 0 || screen == Step.CLOSED ? View.GONE : View.VISIBLE);
         notice.setText(code == -3 ? "Проверь ввод или повтори действие позже."
                 : code == 429 ? "Слишком много попыток. Попробуй позже."
@@ -173,6 +173,6 @@ public final class ClientActivity extends Activity {
             }
             return;
         }
-        panel.update(model.draft, model.sending(), true);
+        panel.update(model.drafts.text(id), model.drafts.sending(id), true);
     }
 }

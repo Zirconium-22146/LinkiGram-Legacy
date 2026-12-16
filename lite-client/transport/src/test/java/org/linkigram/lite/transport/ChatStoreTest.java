@@ -23,6 +23,22 @@ final class ChatStoreTest {
     static void runTests() {
         ChatStore s = new ChatStore();
         long a = -1001234567890L, b = 48;
+        Drafts drafts = new Drafts();
+        drafts.edit(a, "первый");
+        check(drafts.begin(a) && !drafts.begin(a));
+        drafts.edit(a, "не заменять во время отправки");
+        drafts.edit(b, "второй");
+        check(drafts.begin(b));
+        drafts.finish(b, 0);
+        check(drafts.text(b).isEmpty() && drafts.sending(a));
+        drafts.finish(a, 429);
+        check(!drafts.sending(a) && drafts.error(a) == 429 && drafts.text(a).equals("первый"));
+        drafts.edit(b, "новый");
+        check(drafts.begin(a) && drafts.error(a) == 0);
+        drafts.finish(a, 0);
+        check(drafts.text(a).isEmpty() && drafts.text(b).equals("новый"));
+        drafts.clear();
+        check(drafts.text(b).isEmpty());
         s.apply(chat(a, "9007199254740993"));
         s.apply(type("updateNewChat").put("chat", chat(b, "9007199254740992")));
         s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListArchive", "0")));
@@ -66,6 +82,18 @@ final class ChatStoreTest {
         check(s.acceptPage(type("messages").put("lite_chat_id", a).put("lite_page", s.beginPage())
                 .put("lite_before", 42).put("messages", new JSONArray().put(message(a, 42)))));
         check(s.exhausted() && !s.loading() && s.messages().size() == 2);
+        s.select(a);
+        long racing = s.beginPage();
+        s.apply(type("updateDeleteMessages").put("chat_id", a).put("message_ids", new JSONArray().put(50)));
+        for (long id : new long[]{42, 50}) {
+            s.apply(type("updateMessageContent").put("chat_id", a).put("message_id", id)
+                    .put("new_content", text("обновлено")));
+        }
+        s.apply(type("updateDeleteMessages").put("chat_id", b).put("message_ids", new JSONArray().put(42)));
+        check(s.acceptPage(history.put("lite_page", racing)));
+        check(s.messages().size() == 1 && s.oldest() == 42 && "обновлено".equals(s.messages().get(0).text()));
+        s.select(a);
+        check(s.acceptPage(history.put("lite_page", s.beginPage())) && s.messages().size() == 2);
         s.clear();
         check(s.current() == null && s.chats().isEmpty());
         System.out.println("PASS: exact chat ordering, history isolation, edits, deduplication, sends and deletes");
