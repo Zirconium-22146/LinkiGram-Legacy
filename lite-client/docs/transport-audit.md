@@ -56,8 +56,12 @@ socket/connect/getaddrinfo. With no selected port it rejects new sockets. When
 selected, it accepts TCP to 127.0.0.1 on that exact port and numeric lookups only.
 This guards references linked into this DSO, not the whole OS. Revocation does
 not close existing sockets; close TDLib and the bridge before reusing the port.
-The probe only checks the closed state. Host tests mock libc socket calls; verify
-linker wrapping on both ARM targets before enabling network permission.
+The offline probe checks the closed state and compares resolved addresses of all
+three libc calls with their wrappers from a separate translation unit. It does not
+open a socket. The client requires both checks before creating a TDLib instance.
+The Linux CI test links the same two C files and drops one linker flag at a time
+to exercise the negative cases. Verify the probe on both ARM targets before
+enabling network permission.
 
 At the pinned TDLib revision, `Td.cpp` queues `setNetworkType` and `addProxy`
 until `setTdlibParameters` initializes the database. Queue networkTypeNone and

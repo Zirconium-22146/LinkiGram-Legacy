@@ -2,6 +2,7 @@
 """Host policy checks; not an Android build or device test."""
 from pathlib import Path
 import json
+import os
 import subprocess
 import tempfile
 import sys
@@ -81,6 +82,20 @@ public class GateTest {
     subprocess.run([compiler, '-pthread', str(ROOT / 'native/test_route_guard.c'), '-o', test], check=True)
     subprocess.run([test], check=True)
     print('PASS: default-deny sockets, loopback port restriction, route revocation and numeric DNS')
+    if shutil.which('cc'):
+        # GNU ld and lld implement --wrap. Deliberately omit each flag in turn to
+        # ensure the probe can detect an incorrectly linked binary without I/O.
+        functions = ('socket', 'connect', 'getaddrinfo')
+        for omitted in (None, *functions):
+            flags = ['-Wl,--wrap=' + name for name in functions if name != omitted]
+            if omitted:
+                flags.append(f'-D__real_{omitted}={omitted}')
+            subprocess.run(['cc', '-O2', '-pthread', '-DROUTE_HOST_TEST', *flags,
+                            ROOT / 'native/route_guard.c', ROOT / 'native/route_probe.c', '-o', test], check=True)
+            assert subprocess.run([test]).returncode == int(omitted is not None), omitted
+        print('PASS: actual linker wrapping and independent missing-wrapper cases')
+    elif os.environ.get('GITHUB_ACTIONS') == 'true':
+        raise RuntimeError('CI requires a C compiler with --wrap support')
     transport = ROOT / 'transport/src/main/java/org/linkigram/lite/transport'
     subprocess.run(['javac', '--release', '8', '-d', temp, transport / 'Relay.java',
                     transport / 'LoopbackBridge.java', ROOT / 'tools/BridgeTest.java'], check=True)

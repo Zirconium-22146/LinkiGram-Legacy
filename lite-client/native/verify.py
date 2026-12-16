@@ -31,7 +31,8 @@ def sdk_tools():
 
 
 def stamp(abi, digest):
-    recipe = {name: sha(ROOT / 'native' / name) for name in ('build.py', 'CMakeLists.txt', 'route_guard.c')}
+    recipe = {name: sha(ROOT / 'native' / name) for name in
+              ('build.py', 'CMakeLists.txt', 'route_guard.c', 'route_probe.c')}
     return dict(abi=abi, inputs=LOCK, recipe=recipe, sha256=digest)
 
 
@@ -64,7 +65,8 @@ def inspect_elf(path, abi):
     if not deps or 'TEXTREL' in dyn:
         raise ValueError(f'{abi}: missing dependencies or text relocations')
     syms = read(path, '--dyn-syms')
-    required = {'JNI_OnLoad', 'Java_org_linkigram_lite_transport_NativeRoute_changePort'}
+    required = {'JNI_OnLoad', 'Java_org_linkigram_lite_transport_NativeRoute_changePort',
+                'Java_org_linkigram_lite_transport_NativeRoute_routesLinked'}
     if not required.issubset(symbols(syms, False)):
         raise ValueError('Missing JNI entry point or route guard')
     imports = symbols(syms, True)
