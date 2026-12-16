@@ -36,10 +36,34 @@ Required transport parity before allowing authorization:
 
 ## Present guarantee
 
-There is no network permission, TDLib instance, login UI or bypass implementation.
+There is no network permission, TDLib instance or login UI in either APK.
 `ConnectionGate` always denies authorization and has no setter to unlock it.
 A future implementation must introduce the complete verified routing handshake,
 not replace the deny policy with a readiness flag based only on an open port.
+
+## Transport under test
+
+The independent `:transport` Java module is compiled, not packaged. It binds an
+ephemeral IPv4 loopback port and creates a fresh private `dd` secret. It converts
+abridged, intermediate and padded intermediate streams to binary WSS frames on
+the fixed production `kws` host list. Media can retry the regular WSS host. The
+raw TCP fallback in Legacy's `bridge.py` is intentionally excluded. No custom
+relays, fake TLS or test DC routing are enabled. The host test uses real local
+sockets and a fake WSS peer; live WSS and Android crypto providers need testing.
+
+The native build links `route_guard.c` into tdjsonjava using `--wrap` for
+socket/connect/getaddrinfo. With no selected port it rejects new sockets. When
+selected, it accepts TCP to 127.0.0.1 on that exact port and numeric lookups only.
+This guards references linked into this DSO, not the whole OS. Revocation does
+not close existing sockets; close TDLib and the bridge before reusing the port.
+The probe only checks the closed state. Host tests mock libc socket calls; verify
+linker wrapping on both ARM targets before enabling network permission.
+
+At the pinned TDLib revision, `Td.cpp` queues `setNetworkType` and `addProxy`
+until `setTdlibParameters` initializes the database. Queue networkTypeNone and
+the nested `proxy` object first; do not wait for replies before parameters.
+Check `addedProxy.is_enabled`, id, host, port, proxy type and secret again via
+`getProxies` before allowing a network type. Never pass null to `pingProxy`.
 
 TLS on Android 5 (certificate store, SNI, TLS 1.2, certificate validation) must be
 explicitly tested. Never fix it with trust-all certificates or disabled hostname

@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import sys
 import re
+import shutil
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -64,5 +65,16 @@ public class GateTest {
 """)
     subprocess.run(["javac", "--release", "8", "-d", temp, str(source), str(harness)], check=True)
     subprocess.run(["java", "-cp", temp, "GateTest"], check=True)
+    compiler = shutil.which('cc') or shutil.which('tcc')
+    if not compiler:
+        raise RuntimeError('Host C compiler required to check TDLib routing')
+    test = directory / 'route-test'
+    subprocess.run([compiler, '-pthread', str(ROOT / 'native/test_route_guard.c'), '-o', test], check=True)
+    subprocess.run([test], check=True)
+    print('PASS: default-deny sockets, loopback port restriction, route revocation and numeric DNS')
+    transport = ROOT / 'transport/src/main/java/org/linkigram/lite/transport'
+    subprocess.run(['javac', '--release', '8', '-d', temp, transport / 'Relay.java',
+                    transport / 'LoopbackBridge.java', ROOT / 'tools/BridgeTest.java'], check=True)
+    subprocess.run(['java', '-cp', temp, 'org.linkigram.lite.transport.BridgeTest'], check=True, timeout=30)
 print("PASS: offline manifest, independent identity, signing contract, native pin and production deny gate")
 subprocess.run([sys.executable, str(ROOT / 'tools/test_probe.py')], check=True)

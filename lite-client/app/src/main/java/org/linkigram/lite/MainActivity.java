@@ -12,6 +12,7 @@ import org.drinkless.tdlib.JsonClient;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.linkigram.lite.transport.ConnectionGate;
+import org.linkigram.lite.transport.NativeRoute;
 
 /** Offline startup shell. No TDLib client or authorization is created here. */
 public final class MainActivity extends Activity {
@@ -49,6 +50,7 @@ public final class MainActivity extends Activity {
 
     private static String readOption(String request) throws JSONException {
         String json = JsonClient.execute(request);
+        if (!NativeRoute.isBlocked()) throw new IllegalStateException("Unexpected active route");
         if (json == null) return null;
         JSONObject result = new JSONObject(json);
         Object value = result.opt("value");

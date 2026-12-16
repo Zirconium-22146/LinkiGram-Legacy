@@ -62,12 +62,12 @@ def build(work, abi, jobs):
     shutil.copytree(ssl / 'include', prefix / 'include', dirs_exist_ok=True)
 
     # Host generators must run before CMake switches to the Android toolchain.
-    project = source / 'example/android'
-    common = [cmake, '-G', 'Ninja', '-S', project, '-DTD_ANDROID_JSON_JAVA=ON',
+    common = [cmake, '-G', 'Ninja', '-DTD_ANDROID_JSON_JAVA=ON',
               '-DTD_GIT_COMMIT_HASH=' + LOCK['tdlib']['revision'], '-DCMAKE_BUILD_TYPE=Release']
-    run(work, *common, '-B', 'host', '-DTD_GENERATE_SOURCE_FILES=ON')
+    run(work, *common, '-S', source / 'example/android', '-B', 'host', '-DTD_GENERATE_SOURCE_FILES=ON')
     run(work, cmake, '--build', 'host', '--target', 'prepare_cross_compiling', '--parallel', jobs)
-    run(work, *common, '-B', 'target', '-DTD_ENABLE_PCH=ON', '-DTD_ENABLE_LTO=OFF',
+    run(work, *common, '-S', ROOT / 'native', '-DTD_SOURCE=' + str(source),
+        '-B', 'target', '-DTD_ENABLE_PCH=ON', '-DTD_ENABLE_LTO=OFF',
         '-DCMAKE_TOOLCHAIN_FILE=' + str(ndk / 'build/cmake/android.toolchain.cmake'),
         '-DANDROID_PLATFORM=android-' + api, '-DANDROID_ABI=' + abi,
         '-DANDROID_STL=' + android['stl'], '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON',
@@ -77,7 +77,7 @@ def build(work, abi, jobs):
         '-DOPENSSL_CRYPTO_LIBRARY=' + str(prefix / 'lib/libcrypto.a'),
         '-DOPENSSL_SSL_LIBRARY=' + str(prefix / 'lib/libssl.a'))
     run(work, cmake, '--build', 'target', '--target', 'tdjni', '--parallel', jobs)
-    binary = work / 'target' / LIB
+    binary = work / 'target/jni' / LIB
     inspect_elf(binary, abi)
     dest = PACKAGE / 'jniLibs' / abi / LIB
     assets = PACKAGE / 'assets' / 'native' / abi

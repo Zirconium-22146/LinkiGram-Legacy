@@ -38,5 +38,7 @@ client. See [CI and device checks](docs/ci-handoff.md) for setup and expected ou
 
 `python3 tools/test_foundation.py` executes the production connection gate with
 javac/java and checks identity, offline manifest and toolchain/signing contracts.
-It also exercises probe failures and synthetic package integrity with Python 3.11+.
+It also exercises probe failures, synthetic package integrity, C route policy and
+local transport framing with Python 3.11+, a host C compiler and JDK 17. The
+`:transport` module compiles separately; offline APKs do not include OkHttp.
 These checks do not replace lint, Android builds or device acceptance.
