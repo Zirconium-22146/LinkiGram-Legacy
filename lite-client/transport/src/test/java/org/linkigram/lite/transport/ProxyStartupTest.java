@@ -52,6 +52,12 @@ public final class ProxyStartupTest {
                     .put("proxy", new JSONObject(calls.get(1).getJSONObject("proxy").toString()));
         }
         JSONObject list() { return type("addedProxies").put("proxies", new JSONArray().put(added())); }
+        JSONObject previous(int id) {
+            JSONObject entry = added().put("id", id).put("comment", "Lite").put("is_enabled", false);
+            entry.getJSONObject("proxy").put("port", 41001).getJSONObject("type")
+                    .put("secret", "dd0123456789abcdef0123456789abcdef");
+            return entry;
+        }
         void reply(int index, JSONObject payload) {
             payload.put("@extra", calls.get(index).getString("@extra"));
             check(!startup.accept(payload.put("@client_id", 99), 1));
@@ -166,6 +172,48 @@ public final class ProxyStartupTest {
             check(s.step() == LiteSession.Step.CLOSED && !s.sendText(id, "blocked") && t.calls.size() == 12);
         }
         System.out.println("PASS: login, 2FA, stale callbacks, early session restore, history and text routing");
+        try (Test t = new Test()) {
+            t.initialize();
+            JSONObject keep = t.previous(19).put("comment", "personal");
+            JSONObject other = t.previous(20);
+            other.getJSONObject("proxy").put("server", "192.0.2.1");
+            JSONObject snapshot = t.list();
+            snapshot.getJSONArray("proxies").put(t.previous(8)).put(keep).put(other).put(t.previous(9));
+            t.reply(3, snapshot);
+            check(t.active == 0 && t.startup.state() == ProxyStartup.State.CLEANING);
+            int first = t.call(4, "removeProxy").getInt("proxy_id");
+            t.reply(4, type("ok"));
+            t.reply(4, type("ok"));
+            int second = t.call(5, "removeProxy").getInt("proxy_id");
+            check((first == 8 && second == 9) || (first == 9 && second == 8));
+            check(t.calls.size() == 6 && t.active == 0);
+            t.reply(5, type("ok"));
+            t.call(6, "getProxies");
+            check(t.active == 0);
+            JSONObject clean = t.list();
+            clean.getJSONArray("proxies").put(keep).put(other);
+            t.reply(6, clean);
+            check(t.active == t.bridge.port());
+            t.reply(7, type("ok"));
+            t.reply(8, type("seconds").put("seconds", 0.2));
+            t.reply(9, clean);
+            check(t.startup.state() == ProxyStartup.State.READY);
+        }
+        for (int failure = 0; failure < 4; failure++) try (Test t = new Test()) {
+            t.initialize();
+            JSONObject snapshot = t.list();
+            snapshot.getJSONArray("proxies").put(t.previous(8));
+            if (failure == 0) snapshot.getJSONArray("proxies").put(t.previous(8));
+            t.reply(3, snapshot);
+            switch (failure) {
+                case 0: check(t.calls.size() == 4); break;
+                case 1: t.reply(4, type("error")); break;
+                case 2: t.reply(4, type("ok")); t.reply(5, snapshot); break;
+                case 3: t.startup.tick(TimeUnit.SECONDS.toNanos(45)); break;
+            }
+            t.expectClosed();
+        }
+        System.out.println("PASS: stale Lite proxy cleanup before port installation, recheck and failure handling");
         try (Test t = new Test()) {
             t.ping();
             t.reply(5, type("seconds").put("seconds", 0.125));

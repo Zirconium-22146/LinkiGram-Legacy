@@ -78,6 +78,12 @@ or a closing client revokes the port. Wait for `authorizationStateClosed`
 before another attempt. `READY` describes routing only, never account state.
 `:transport:checkProxyStartup` uses a fake TDLib adapter and real local bind.
 
+TDLib persists proxies, while each Lite listener gets a new port and secret.
+After validating the entire initial list, remove only disabled `Lite` records
+matching the loopback MTProxy format. Keep the native port closed until a fresh
+list verifies the active entry and confirms cleanup. Duplicate IDs, failed
+deletions and stale rechecks abort startup under the same 45-second deadline.
+
 TLS on Android 5 (certificate store, SNI, TLS 1.2, certificate validation) must be
 explicitly tested. Never fix it with trust-all certificates or disabled hostname
 verification. Measure the actual native + transport APK size before advertising

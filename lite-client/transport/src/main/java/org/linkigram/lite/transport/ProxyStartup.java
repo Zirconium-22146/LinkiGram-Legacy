@@ -17,13 +17,14 @@ final class ProxyStartup implements Closeable {
         void closeClient();
     }
 
-    enum State { NEW, STARTING, VERIFYING, ENABLING, PINGING, CONFIRMING, READY, CLOSED }
+    enum State { NEW, STARTING, VERIFYING, CLEANING, ENABLING, PINGING, CONFIRMING, READY, CLOSED }
     private static final long LIMIT = TimeUnit.SECONDS.toNanos(45);
     private final Adapter adapter;
     private final LoopbackBridge bridge;
     private final int clientId, port;
     private final String prefix;
     private final Set<String> pending = new HashSet<>();
+    private final Set<Integer> obsolete = new HashSet<>();
     private State state = State.NEW;
     private long started;
     private int proxyId;
@@ -110,20 +111,49 @@ final class ProxyStartup implements Closeable {
                 && bridge.proxySecret().equals(t.opt("secret"));
     }
 
-    private boolean verifiedList(JSONObject reply) {
+    // Only Lite's disabled loopback records are ours to remove. Leave unrelated proxies alone.
+    private static boolean oldListener(JSONObject item) {
+        if (!"Lite".equals(item.opt("comment"))) return false;
+        JSONObject p = item.optJSONObject("proxy");
+        if (p == null || !"proxy".equals(p.opt("@type")) || !"127.0.0.1".equals(p.opt("server"))) return false;
+        int oldPort = positiveId(p.opt("port"));
+        JSONObject t = p.optJSONObject("type");
+        return oldPort >= 1024 && oldPort <= 65535 && t != null && "proxyTypeMtproto".equals(t.opt("@type"))
+                && t.optString("secret", "").matches("dd[0-9a-f]{32}");
+    }
+
+    private boolean verifiedList(JSONObject reply, boolean collect) {
         if (!"addedProxies".equals(reply.opt("@type"))) return false;
         JSONArray list = reply.optJSONArray("proxies");
         if (list == null) return false;
         boolean found = false;
+        Set<Integer> seen = new HashSet<>();
         for (int i = 0; i < list.length(); i++) {
             JSONObject item = list.optJSONObject(i);
-            if (item == null || !"addedProxy".equals(item.opt("@type"))
-                    || positiveId(item.opt("id")) == 0) return false;
-            if (Boolean.FALSE.equals(item.opt("is_enabled")) && positiveId(item.opt("id")) != proxyId) continue;
+            if (item == null || !"addedProxy".equals(item.opt("@type"))) return false;
+            int id = positiveId(item.opt("id"));
+            if (id == 0 || !seen.add(id)) return false;
+            if (Boolean.FALSE.equals(item.opt("is_enabled")) && id != proxyId) {
+                if (oldListener(item)) {
+                    if (!collect) return false;
+                    obsolete.add(id);
+                }
+                continue;
+            }
             if (found || !matches(item)) return false;
             found = true;
         }
         return found;
+    }
+
+    private void removeNext() throws JSONException {
+        if (obsolete.isEmpty()) {
+            request("recheck", type("getProxies"));
+            return;
+        }
+        int id = obsolete.iterator().next();
+        obsolete.remove(id);
+        request("remove:" + id, type("removeProxy").put("proxy_id", id));
     }
 
     private boolean sameProxyOption(JSONObject option) {
@@ -156,6 +186,11 @@ final class ProxyStartup implements Closeable {
         if (!pending.remove(label)) return true; // duplicate or stale callback
         try {
             Object kind = reply.opt("@type");
+            if (label.startsWith("remove:")) {
+                if (state != State.CLEANING || !"ok".equals(kind)) close();
+                else removeNext();
+                return true;
+            }
             switch (label) {
                 case "add":
                     proxyId = positiveId(reply.opt("id"));
@@ -164,8 +199,14 @@ final class ProxyStartup implements Closeable {
                 case "off": case "init":
                     if (!"ok".equals(kind)) { close(); return true; }
                     break;
-                case "check":
-                    if (!verifiedList(reply) || !adapter.selectPort(0, port)) { close(); return true; }
+                case "check": case "recheck":
+                    if (!verifiedList(reply, "check".equals(label))) { close(); return true; }
+                    if (!obsolete.isEmpty()) {
+                        state = State.CLEANING;
+                        removeNext();
+                        return true;
+                    }
+                    if (!adapter.selectPort(0, port)) { close(); return true; }
                     installed = true;
                     state = State.ENABLING;
                     request("on", type("setNetworkType").put("type", type("networkTypeOther")));
@@ -185,7 +226,7 @@ final class ProxyStartup implements Closeable {
                     request("confirm", type("getProxies"));
                     return true;
                 case "confirm":
-                    if (!verifiedList(reply)) close(); else state = State.READY;
+                    if (!verifiedList(reply, false)) close(); else state = State.READY;
                     return true;
                 default: close(); return true;
             }
@@ -201,6 +242,7 @@ final class ProxyStartup implements Closeable {
         if (state == State.CLOSED) return;
         state = State.CLOSED;
         pending.clear();
+        obsolete.clear();
         try {
             if (installed && !adapter.selectPort(port, 0)) throw new IllegalStateException("Route revocation failed");
         } finally {
