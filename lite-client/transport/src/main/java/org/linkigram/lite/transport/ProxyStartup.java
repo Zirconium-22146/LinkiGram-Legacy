@@ -43,6 +43,23 @@ final class ProxyStartup implements Closeable {
         return state;
     }
 
+    synchronized boolean submitVerified(JSONObject request) {
+        if (state() != State.READY) return false;
+        switch (request.optString("@type")) {
+            case "setAuthenticationPhoneNumber": case "checkAuthenticationCode":
+            case "checkAuthenticationPassword": case "loadChats": case "getChats":
+            case "getChat": case "getChatHistory": case "sendMessage": break;
+            default: return false;
+        }
+        try {
+            adapter.submit(request.toString());
+            return true;
+        } catch (RuntimeException | LinkageError failure) {
+            close();
+            return false;
+        }
+    }
+
     private static JSONObject type(String name) throws JSONException {
         return new JSONObject().put("@type", name);
     }

@@ -15,6 +15,7 @@ public final class ProxyStartupTest {
         final List<JSONObject> calls = new ArrayList<>();
         final LoopbackBridge bridge;
         final ProxyStartup startup;
+        final LiteSession session;
         int active, closed;
         boolean rejectInstall;
 
@@ -22,7 +23,8 @@ public final class ProxyStartupTest {
             bridge = new LoopbackBridge((host, receiver) -> { throw new AssertionError(); },
                     () -> { throw new AssertionError(); });
             startup = new ProxyStartup(this, bridge, 17);
-            startup.start(type("setTdlibParameters"), 0);
+            session = new LiteSession(startup, 17);
+            session.start(type("setTdlibParameters"), 0);
             check(calls.size() == 3 && active == 0);
             check(call(0, "setNetworkType").getJSONObject("type").getString("@type").equals("networkTypeNone"));
             JSONObject add = call(1, "addProxy");
@@ -77,6 +79,15 @@ public final class ProxyStartupTest {
             check(startup.state() == ProxyStartup.State.CLOSED && active == 0 && closed == 1);
             check(!startup.accept(type("ok").put("@client_id", 17).put("@extra", calls.get(0).get("@extra")), 3));
         }
+        void auth(String suffix) {
+            check(!session.receive(type("updateAuthorizationState").put("@client_id", 17)
+                    .put("authorization_state", type("authorizationState" + suffix)), 3));
+        }
+        void finishRoute() {
+            ping();
+            reply(5, type("seconds").put("seconds", 0.1));
+            check(!session.receive(list().put("@client_id", 17).put("@extra", calls.get(6).get("@extra")), 3));
+        }
         JSONObject update(JSONObject value) {
             return type("updateOption").put("name", "enabled_proxy_id")
                     .put("value", value).put("@client_id", 17);
@@ -89,6 +100,60 @@ public final class ProxyStartupTest {
     }
 
     public static void main(String[] args) throws Exception {
+        ClientLoopTest.runTests();
+        try (Test t = new Test()) {
+            LiteSession s = t.session;
+            t.auth("WaitPhoneNumber");
+            check(s.step() == LiteSession.Step.ROUTING && !s.authenticate(LiteSession.Step.PHONE, "+12025550123"));
+            t.finishRoute();
+            check(!s.authenticate(LiteSession.Step.CODE, "12345"));
+            check(!s.authenticate(LiteSession.Step.PHONE, "bad"));
+            check(s.authenticate(LiteSession.Step.PHONE, "+12025550123"));
+            check(!s.authenticate(LiteSession.Step.PHONE, "+12025550123"));
+            JSONObject phone = t.call(7, "setAuthenticationPhoneNumber");
+            s.receive(type("ok").put("@extra", phone.get("@extra")).put("@client_id",17), 4);
+            check(s.step() == LiteSession.Step.PHONE && s.submitting());
+            t.auth("WaitCode");
+            check(s.authenticate(LiteSession.Step.CODE, "12345"));
+            JSONObject code = t.call(8, "checkAuthenticationCode");
+            s.receive(type("error").put("code",400).put("@extra", code.get("@extra")).put("@client_id",17), 5);
+            check(s.lastErrorCode() == 400 && !s.submitting());
+            check(s.authenticate(LiteSession.Step.CODE, "54321"));
+            t.auth("WaitPassword");
+            check(!s.sendText(1, "blocked") && s.authenticate(LiteSession.Step.PASSWORD, "fixture"));
+            t.call(10, "checkAuthenticationPassword");
+            t.auth("Ready");
+            t.call(11, "loadChats");
+            t.call(12, "getChats");
+        }
+        try (Test t = new Test()) {
+            LiteSession s = t.session;
+            t.auth("Ready"); // TDLib restored a local account before the bridge was ready.
+            check(!s.loadChats() && !s.history(1, 0) && !s.sendText(1, "blocked"));
+            check(!s.receive(type("updateNewChat").put("@client_id", 17), 2));
+            check(t.calls.size() == 3);
+            t.finishRoute();
+            t.call(7, "loadChats");
+            long id = -1001234567890L;
+            s.receive(type("chats").put("@client_id",17).put("@extra",t.call(8, "getChats").get("@extra"))
+                    .put("chat_ids", new JSONArray().put(id)), 4);
+            check(t.call(9, "getChat").getLong("chat_id") == id);
+            s.receive(type("chats").put("@client_id",17).put("@extra",t.calls.get(8).get("@extra"))
+                    .put("chat_ids", new JSONArray().put(id)), 4);
+            check(t.calls.size() == 10);
+            check(!s.receive(type("error").put("code",404).put("@client_id",17)
+                    .put("@extra",t.calls.get(7).get("@extra")), 4));
+            check(s.history(id, 0) && !s.sendText(id, "   "));
+            check(t.call(10, "getChatHistory").getLong("chat_id") == id);
+            check(s.sendText(id, "Привет 👋"));
+            check(t.call(11, "sendMessage").getJSONObject("input_message_content")
+                    .getJSONObject("text").getString("text").equals("Привет 👋"));
+            check(!s.receive(type("updateNewMessage").put("@client_id", 99), 5));
+            check(s.receive(type("updateNewMessage").put("@client_id", 17), 6));
+            s.receive(t.update(type("optionValueEmpty")), 7);
+            check(s.step() == LiteSession.Step.CLOSED && !s.sendText(id, "blocked") && t.calls.size() == 12);
+        }
+        System.out.println("PASS: login, 2FA, stale callbacks, early session restore, history and text routing");
         try (Test t = new Test()) {
             t.ping();
             t.reply(5, type("seconds").put("seconds", 0.125));
