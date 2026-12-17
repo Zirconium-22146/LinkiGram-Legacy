@@ -108,6 +108,7 @@ public final class ProxyStartupTest {
     public static void main(String[] args) throws Exception {
         org.linkigram.lite.PreviewTest.runTests();
         ChatStoreTest.runTests();
+        WssDialerTest.runTests();
         ClientLoopTest.runTests();
         try (Test t = new Test()) {
             LiteSession s = t.session;

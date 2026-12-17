@@ -12,9 +12,17 @@ import okio.ByteString;
 
 /** The only external transport. No plaintext, redirects, arbitrary destinations or raw TCP fallback. */
 public final class WssDialer implements LoopbackBridge.Dialer {
-    private final OkHttpClient client = new OkHttpClient.Builder()
-            .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-            .connectTimeout(8, TimeUnit.SECONDS).pingInterval(30, TimeUnit.SECONDS).build();
+    private static final int FRAME_LIMIT = Relay.MAX_PACKET + 4;
+    private static final long QUEUE_LIMIT = FRAME_LIMIT + 64L * 1024;
+    private final WebSocket.Factory client;
+
+    public WssDialer() {
+        this(new OkHttpClient.Builder()
+                .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+                .connectTimeout(8, TimeUnit.SECONDS).pingInterval(30, TimeUnit.SECONDS).build());
+    }
+
+    WssDialer(WebSocket.Factory client) { this.client = client; }
 
     public LoopbackBridge listen(Runnable listenerFailure) throws IOException {
         return new LoopbackBridge(this, listenerFailure);
@@ -27,7 +35,7 @@ public final class WssDialer implements LoopbackBridge.Dialer {
         Stream events = new Stream(receiver);
         WebSocket socket = client.newWebSocket(request, events);
         try {
-            if (events.ready.await(10, TimeUnit.SECONDS) && events.claim()) return events;
+            if (events.ready.await(10, TimeUnit.SECONDS) && events.claim(socket)) return events;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -44,28 +52,35 @@ public final class WssDialer implements LoopbackBridge.Dialer {
 
         Stream(LoopbackBridge.Receiver receiver) { this.receiver = receiver; }
 
-        synchronized boolean claim() {
-            claimed = socket != null && !discarded;
+        synchronized boolean claim(WebSocket ws) {
+            claimed = socket == ws && !discarded;
             return claimed;
         }
 
-        synchronized void abandon(WebSocket ws) {
-            discarded = true;
-            claimed = false;
+        void abandon(WebSocket ws) {
+            synchronized (this) {
+                discarded = true;
+                claimed = false;
+            }
             ws.cancel();
         }
 
-        @Override public synchronized void onOpen(WebSocket ws, Response response) {
-            if (discarded || !"binary".equals(response.header("Sec-WebSocket-Protocol"))) {
-                ws.cancel();
-            } else {
-                socket = ws;
+        @Override public void onOpen(WebSocket ws, Response response) {
+            synchronized (this) {
+                if (!discarded && socket == null && response.code() == 101
+                        && response.headers("Sec-WebSocket-Protocol").size() == 1
+                        && "binary".equals(response.header("Sec-WebSocket-Protocol"))) {
+                    socket = ws;
+                    ready.countDown();
+                    return;
+                }
             }
-            ready.countDown();
+            fail(ws);
         }
 
         @Override public void onMessage(WebSocket ws, ByteString bytes) {
-            if (!claimed) return;
+            // Never drop a fragment and then continue with a desynchronized CTR stream.
+            if (!claimed || ws != socket || bytes.size() > FRAME_LIMIT) { fail(ws); return; }
             try { receiver.deliver(bytes.toByteArray()); }
             catch (IOException | RuntimeException error) { fail(ws); }
         }
@@ -77,6 +92,7 @@ public final class WssDialer implements LoopbackBridge.Dialer {
         private void fail(WebSocket ws) {
             boolean notify;
             synchronized (this) {
+                if (discarded) return;
                 notify = claimed;
                 claimed = false;
                 discarded = true;
@@ -87,7 +103,8 @@ public final class WssDialer implements LoopbackBridge.Dialer {
         }
 
         @Override public void write(byte[] frame) throws IOException {
-            if (!claimed || !socket.send(ByteString.of(frame))) throw new IOException("Closed WSS");
+            if (!claimed || frame.length > FRAME_LIMIT || socket.queueSize() > QUEUE_LIMIT - frame.length
+                    || !socket.send(ByteString.of(frame))) throw new IOException("WSS send unavailable");
         }
         @Override public void close() {
             abandon(socket);

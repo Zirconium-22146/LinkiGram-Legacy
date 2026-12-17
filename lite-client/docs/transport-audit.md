@@ -57,6 +57,12 @@ the frame buffer, with 8 KiB of scratch per direction instead of additional
 packet-sized work arrays. A fragmented NIST SP 800-38A F.5.5 vector runs in
 the preview and JNI probe, and must pass before creating the real client.
 
+The OkHttp callback test uses a fake WebSocket factory. It verifies the HTTPS
+endpoint, binary handshake, delayed callbacks, interruption and send pressure.
+The per-socket send queue is capped at one maximum packet plus 64 KiB and its
+header. Incoming messages above the frame limit are rejected before making a
+second copy; OkHttp still buffers each incoming WebSocket message internally.
+
 The native build links `route_guard.c` into tdjsonjava using `--wrap` for
 socket/connect/getaddrinfo. With no selected port it rejects new sockets. When
 selected, it accepts TCP to 127.0.0.1 on that exact port and numeric lookups only.
