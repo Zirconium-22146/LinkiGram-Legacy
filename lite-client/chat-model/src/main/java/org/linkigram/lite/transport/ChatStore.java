@@ -16,11 +16,16 @@ public final class ChatStore {
         private long order, lastId;
         private String title = "", preview = "";
         private int unread;
+        private int date;
+        private boolean pinned, outgoing;
 
         Chat(long id) { this.id = id; }
         public String title() { return title.isEmpty() ? Long.toString(id) : title; }
         public String preview() { return preview; }
         public int unread() { return unread; }
+        public int date() { return date; }
+        public boolean pinned() { return pinned; }
+        public boolean outgoing() { return outgoing; }
 
         void position(JSONObject p) {
             JSONObject list = p == null ? null : p.optJSONObject("list");
@@ -28,13 +33,17 @@ public final class ChatStore {
             // Android optLong(String) converts decimal strings via double and loses low bits.
             try { order = Long.parseLong(p.optString("order")); }
             catch (NumberFormatException ignored) { order = 0; }
+            pinned = order != 0 && p.optBoolean("is_pinned");
         }
         void positions(JSONArray all) {
             order = 0;
+            pinned = false;
             if (all != null) for (int i = 0; i < all.length(); i++) position(all.optJSONObject(i));
         }
         void last(JSONObject message) {
             lastId = message == null ? 0 : message.optLong("id");
+            date = message == null ? 0 : message.optInt("date");
+            outgoing = message != null && message.optBoolean("is_outgoing");
             preview = message == null ? "" : summary(body(message.optJSONObject("content")));
         }
     }
@@ -42,6 +51,7 @@ public final class ChatStore {
     public static final class Message {
         public final long id;
         public final boolean outgoing;
+        public final int date;
         public final String status;
         private String text;
         public String text() { return text; }
@@ -49,6 +59,7 @@ public final class ChatStore {
         Message(JSONObject m, boolean failed) {
             id = m.optLong("id");
             outgoing = m.optBoolean("is_outgoing");
+            date = m.optInt("date");
             text = body(m.optJSONObject("content"));
             JSONObject sending = m.optJSONObject("sending_state");
             if (failed || (sending != null && "messageSendingStateFailed".equals(sending.opt("@type")))) {

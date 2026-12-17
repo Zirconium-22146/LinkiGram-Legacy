@@ -32,3 +32,16 @@ configure the application's own Telegram API identity outside source control,
 test the mandatory route without account input, then check phone/code/2FA,
 restoration and real chat traffic. Never put a user login code, password or
 session into a build variable. Host tests use simulated TDLib events.
+
+## Interface smoke test on Android 5.1
+
+The offline demo and client integration share the Legacy-inspired chat panel.
+It uses recycled platform list rows, initials instead of downloaded avatars,
+and a simple chat background instead of animated wallpaper. Search only covers
+loaded chat titles and previews; it does not fetch results from Telegram.
+
+On the Meizu M3 Note, check the side menu, search and reset, loading more chats
+and older messages, fast scrolling, draft retention when switching chats, and
+the keyboard in portrait and landscape. This does not test TDLib or the route.
+For the later JNI probe, record the firmware ABI (e.g. `adb shell getprop
+ro.product.cpu.abilist`) and test the other ABI separately if needed.

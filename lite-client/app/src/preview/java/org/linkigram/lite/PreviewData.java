@@ -32,6 +32,7 @@ final class PreviewData {
     final ChatStore store = new ChatStore();
     private final Map<Long, List<String>> notes = new HashMap<>();
     private final Drafts drafts = new Drafts();
+    private final long now = System.currentTimeMillis() / 1000;
     private int shown;
     private long order = 100;
     long selected;
@@ -43,10 +44,12 @@ final class PreviewData {
     }
     private static JSONArray position(long order) throws JSONException {
         return new JSONArray().put(type("chatPosition").put("list", type("chatListMain"))
-                .put("order", Long.toString(order)));
+                .put("order", Long.toString(order)).put("is_pinned", order == 99));
     }
-    private static JSONObject message(long chat, long id, String text, boolean outgoing) throws JSONException {
+    private JSONObject message(long chat, long id, String text, boolean outgoing) throws JSONException {
         return type("message").put("id", id).put("chat_id", chat).put("is_outgoing", outgoing)
+                .put("date", id > 11 ? System.currentTimeMillis() / 1000
+                        : now - (chat - 1) * 7300 - (11 - id) * 90)
                 .put("content", type("messageText").put("text", type("formattedText").put("text", text)));
     }
 
@@ -100,7 +103,7 @@ final class PreviewData {
             JSONObject m = message(selected, 11 + history.size(), text, true);
             store.apply(m);
             store.apply(type("updateChatLastMessage").put("chat_id", selected).put("last_message", m)
-                    .put("positions", position(++order)));
+                    .put("positions", position(selected == 1 ? 99 : ++order)));
             drafts.finish(selected, 0);
         } catch (JSONException impossible) { throw new IllegalStateException(impossible); }
     }
