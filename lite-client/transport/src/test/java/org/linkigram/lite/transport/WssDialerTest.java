@@ -83,6 +83,11 @@ final class WssDialerTest implements WebSocket.Factory, WebSocket, LoopbackBridg
             peer.listener.onMessage(peer, ByteString.encodeUtf8("ok"));
             check(peer.cancelled && peer.failures == 1 && peer.reads == 1);
         }
+        WssDialerTest oversized = new WssDialerTest();
+        try (LoopbackBridge.Channel ignored = oversized.dialer.open(HOST, oversized)) {
+            oversized.listener.onMessage(oversized, ByteString.of(new byte[Relay.MAX_PACKET + 5]));
+            check(oversized.cancelled && oversized.failures == 1 && oversized.reads == 0);
+        }
         WssDialerTest retry = new WssDialerTest();
         try (LoopbackBridge.Channel ch = retry.dialer.open(HOST, retry)) {
             retry.rejectWrite = true;

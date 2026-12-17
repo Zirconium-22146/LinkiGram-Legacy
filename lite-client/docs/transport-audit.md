@@ -89,6 +89,8 @@ after the explicit ping. Loss of the listener, a changed `enabled_proxy_id`
 or a closing client revokes the port. Wait for `authorizationStateClosed`
 before another attempt. `READY` describes routing only, never account state.
 `:transport:checkProxyStartup` uses a fake TDLib adapter and real local bind.
+Navigation sends `openChat`/`closeChat` on the single receiver queue; this matters
+for updates in groups and channels. Requests remain behind the proxy gate.
 
 TDLib persists proxies, while each Lite listener gets a new port and secret.
 After validating the entire initial list, remove only disabled `Lite` records

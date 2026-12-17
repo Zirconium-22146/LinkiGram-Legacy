@@ -150,27 +150,39 @@ public final class ProxyStartupTest {
             s.receive(type("chats").put("@client_id",17).put("@extra",t.calls.get(8).get("@extra"))
                     .put("chat_ids", new JSONArray().put(id)), 4);
             check(t.calls.size() == 10);
+            check(s.switchChat(0, id) && t.call(10, "openChat").getLong("chat_id") == id);
+            check(s.switchChat(id, id + 1));
+            check(t.call(11, "closeChat").getLong("chat_id") == id);
+            check(t.call(12, "openChat").getLong("chat_id") == id + 1);
+            check(s.switchChat(id + 1, 0));
+            check(t.call(13, "closeChat").getLong("chat_id") == id + 1);
             check(!s.receive(type("error").put("code",404).put("@client_id",17)
                     .put("@extra",t.calls.get(7).get("@extra")), 4));
             check(s.history(id, 1234, 77) && !s.sendText(id, "   "));
-            check(t.call(10, "getChatHistory").getLong("chat_id") == id);
-            check(!t.calls.get(10).has("lite_page") && t.calls.get(10).getLong("from_message_id") == 1234);
+            check(t.call(14, "getChatHistory").getLong("chat_id") == id);
+            check(!t.calls.get(14).has("lite_page") && t.calls.get(14).getLong("from_message_id") == 1234);
             JSONObject page = type("messages").put("messages", new JSONArray()).put("@client_id",17)
-                    .put("@extra", t.calls.get(10).get("@extra"));
+                    .put("@extra", t.calls.get(14).get("@extra"));
             check(s.receive(page, 5) && page.getLong("lite_chat_id") == id);
             check(page.getLong("lite_page") == 77 && page.getLong("lite_before") == 1234);
             check(!s.receive(page, 5));
             check(s.sendText(id, "Привет 👋"));
-            check(t.call(11, "sendMessage").getJSONObject("input_message_content")
+            check(t.call(15, "sendMessage").getJSONObject("input_message_content")
                     .getJSONObject("text").getString("text").equals("Привет 👋"));
             JSONObject error = type("error").put("code", 400).put("@client_id",17)
-                    .put("@extra", t.calls.get(11).get("@extra"));
+                    .put("@extra", t.calls.get(15).get("@extra"));
             check(s.receive(error, 5) && error.getLong("lite_chat_id") == id
                     && "sendMessage".equals(error.getString("lite_method")));
+            for (int i = 10; i <= 13; i++) s.receive(type("ok").put("@client_id", 17)
+                    .put("@extra", t.calls.get(i).get("@extra")), 5);
+            int beforeFullQueue = t.calls.size();
+            for (int i = 0; i < 127; i++) check(s.loadChats());
+            check(!s.loadChats());
+            check(!s.switchChat(id, id + 1) && t.calls.size() == beforeFullQueue + 127);
             check(!s.receive(type("updateNewMessage").put("@client_id", 99), 5));
             check(s.receive(type("updateNewMessage").put("@client_id", 17), 6));
             s.receive(t.update(type("optionValueEmpty")), 7);
-            check(s.step() == LiteSession.Step.CLOSED && !s.sendText(id, "blocked") && t.calls.size() == 12);
+            check(s.step() == LiteSession.Step.CLOSED && !s.sendText(id, "blocked") && t.calls.size() == 143);
         }
         System.out.println("PASS: login, 2FA, stale callbacks, early session restore, history and text routing");
         try (Test t = new Test()) {

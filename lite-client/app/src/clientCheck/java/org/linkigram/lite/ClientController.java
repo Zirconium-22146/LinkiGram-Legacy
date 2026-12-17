@@ -101,9 +101,18 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     }
 
     @Override public void open(long id) {
+        ChatStore.Chat previous = store.current();
+        long oldId = previous == null ? 0 : previous.id;
         store.select(id);
         error = 0;
-        if (store.current() != null) more(); else render();
+        long newId = store.current() == null ? 0 : store.current().id;
+        if (oldId != newId && loop != null && !loop.switchChat(oldId, newId)) {
+            store.select(oldId);
+            error = -3;
+            render();
+            return;
+        }
+        if (newId != 0) more(); else render();
     }
 
     @Override public void more() {

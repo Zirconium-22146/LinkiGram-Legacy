@@ -49,7 +49,8 @@ final class ProxyStartup implements Closeable {
         switch (request.optString("@type")) {
             case "setAuthenticationPhoneNumber": case "checkAuthenticationCode":
             case "checkAuthenticationPassword": case "loadChats": case "getChats":
-            case "getChat": case "getChatHistory": case "sendMessage": break;
+            case "getChat": case "getChatHistory": case "openChat": case "closeChat":
+            case "sendMessage": break;
             default: return false;
         }
         try {

@@ -113,6 +113,15 @@ public final class LiteSession implements Closeable {
         return history(chatId, before, 0);
     }
 
+    /** Keep TDLib's active-chat state aligned with navigation, including channels. */
+    boolean switchChat(long previous, long next) throws JSONException {
+        if (step() != Step.CHATS || previous == next) return false;
+        int required = (previous == 0 ? 0 : 1) + (next == 0 ? 0 : 1);
+        if (requests.size() + required > 128) return false;
+        if (previous != 0 && !chatRequest(type("closeChat").put("chat_id", previous))) return false;
+        return next == 0 || chatRequest(type("openChat").put("chat_id", next));
+    }
+
     boolean history(long chatId, long before, long page) throws JSONException {
         return chatId != 0 && before >= 0 && chatRequest(type("getChatHistory").put("chat_id", chatId)
                 .put("from_message_id", before).put("offset", 0).put("limit", 40).put("only_local", false), page);
