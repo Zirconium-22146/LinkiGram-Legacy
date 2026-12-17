@@ -6,6 +6,11 @@ go back and reopen the chat. Closing the demo discards all changes. No login,
 network permission or live transport is included. The JNI build still launches
 `MainActivity` and excludes the preview and chat UI.
 
+The preview subtitle should show `AES ✓` after a local known-answer test of
+the device's crypto provider. The JNI probe reports `AES-CTR работает` for
+the same test. Record failures with the Android version and device model.
+The check is independent of native loading, TLS, WSS and account access.
+
 The separate `.github/workflows/lite-foundation.yml` builds this offline scaffold
 on relevant PRs targeting `lite`, relevant pushes to `lite` and the foundation
 feature branch, and manual dispatch. The owner explicitly authorized workflow

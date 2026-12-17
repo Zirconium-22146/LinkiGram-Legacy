@@ -34,7 +34,7 @@ final class ChatPanel extends LinearLayout {
 
     private final ChatStore store;
     private final boolean thread;
-    private final TextView title, empty;
+    private final TextView title, empty, status;
     private final ListView list;
     private final Rows rows = new Rows();
     private final Button more;
@@ -65,7 +65,7 @@ final class ChatPanel extends LinearLayout {
         title = text(19, 0xffffffff);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         labels.addView(title);
-        TextView status = text(13, 0xffd4ecff);
+        status = text(13, 0xffd4ecff);
         status.setText(offline ? "Демо · без сети" : "Через обход");
         labels.addView(status);
         bar.addView(labels, new LayoutParams(0, -2, 1));
@@ -113,6 +113,10 @@ final class ChatPanel extends LinearLayout {
     }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    void offlineCheck(boolean passed) {
+        status.setText(passed ? "Демо · без сети · AES ✓" : "Демо · без сети · сбой AES");
+    }
 
     private TextView text(int size, int color) {
         TextView label = new TextView(getContext());

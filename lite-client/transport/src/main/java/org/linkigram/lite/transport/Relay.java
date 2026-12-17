@@ -8,15 +8,13 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
-import javax.crypto.Cipher;
-import javax.crypto.spec.IvParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
+import org.linkigram.lite.crypto.CtrStream;
 
 /** One local MTProxy stream and one binary WebSocket stream. No Telegram account keys. */
 final class Relay {
     private static final int PADDED = 0xdddddddd, INTERMEDIATE = 0xeeeeeeee, SHORT = 0xefefefef;
-    private static final int MAX_PACKET = 4 * 1024 * 1024;
-    private final Cipher fromLocal, toLocal, toServer, fromServer;
+    static final int MAX_PACKET = 4 * 1024 * 1024;
+    private final CtrStream fromLocal, toLocal, toServer, fromServer;
     private final int tag;
     final byte[] init = new byte[64];
     final String[] hosts;
@@ -25,7 +23,9 @@ final class Relay {
         if (header.length != 64 || secret.length != 16) throw new IOException("Invalid header");
         fromLocal = stream(header, false, secret);
         toLocal = stream(header, true, secret);
-        ByteBuffer decoded = little(apply(fromLocal, header));
+        byte[] plain = header.clone();
+        fromLocal.apply(plain, 0, plain.length);
+        ByteBuffer decoded = little(plain);
         tag = decoded.getInt(56);
         if (tag != PADDED && tag != INTERMEDIATE && tag != SHORT) throw new IOException("Invalid tag");
         short route = decoded.getShort(60);
@@ -40,7 +40,9 @@ final class Relay {
         little(init).putInt(56, tag).putShort(60, route);
         toServer = stream(init, false, null);
         fromServer = stream(init, true, null);
-        System.arraycopy(apply(toServer, init), 56, init, 56, 8);
+        byte[] encoded = init.clone();
+        toServer.apply(encoded, 0, encoded.length);
+        System.arraycopy(encoded, 56, init, 56, 8);
     }
 
     private static boolean reserved(ByteBuffer b) {
@@ -56,7 +58,7 @@ final class Relay {
         return ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
     }
 
-    private static Cipher stream(byte[] header, boolean reverse, byte[] secret) throws GeneralSecurityException {
+    private static CtrStream stream(byte[] header, boolean reverse, byte[] secret) throws GeneralSecurityException {
         byte[] material = new byte[48];
         for (int i = 0; i < 48; i++) material[i] = header[reverse ? 55 - i : 8 + i];
         byte[] key = Arrays.copyOf(material, 32);
@@ -65,44 +67,36 @@ final class Relay {
             hash.update(key);
             key = hash.digest(secret);
         }
-        Cipher cipher = Cipher.getInstance("AES/CTR/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new IvParameterSpec(material, 32, 16));
-        return cipher;
-    }
-
-    private static byte[] apply(Cipher cipher, byte[] input) throws IOException {
-        if (input.length == 0) return input;
-        byte[] output = cipher.update(input);
-        if (output == null || output.length != input.length) throw new IOException("Buffered CTR provider");
-        return output;
+        return new CtrStream(key, Arrays.copyOfRange(material, 32, 48));
     }
 
     byte[] downstream(byte[] data) throws IOException {
-        return apply(toLocal, apply(fromServer, data));
+        fromServer.apply(data, 0, data.length);
+        toLocal.apply(data, 0, data.length);
+        return data;
     }
 
     // Read exactly one complete frame. Preserve the quick-ack bit in the forwarded header.
     byte[] upstream(DataInputStream in) throws IOException {
         byte[] header = new byte[tag == SHORT ? 1 : 4];
         in.readFully(header);
-        header = apply(fromLocal, header);
+        fromLocal.apply(header, 0, header.length);
         int size;
         if (tag != SHORT) {
             size = little(header).getInt() & 0x7fffffff;
         } else if ((header[0] & 127) != 127) {
             size = (header[0] & 127) * 4;
         } else {
-            byte[] rest = new byte[3];
-            in.readFully(rest);
             header = Arrays.copyOf(header, 4);
-            System.arraycopy(apply(fromLocal, rest), 0, header, 1, 3);
+            in.readFully(header, 1, 3);
+            fromLocal.apply(header, 1, 3);
             size = (little(header).getInt() >>> 8) * 4;
         }
         if (size < 1 || size > MAX_PACKET) throw new IOException("Invalid frame length");
-        byte[] body = new byte[size];
-        in.readFully(body);
         byte[] frame = Arrays.copyOf(header, header.length + size);
-        System.arraycopy(apply(fromLocal, body), 0, frame, header.length, size);
-        return apply(toServer, frame);
+        in.readFully(frame, header.length, size);
+        fromLocal.apply(frame, header.length, size);
+        toServer.apply(frame, 0, frame.length);
+        return frame;
     }
 }

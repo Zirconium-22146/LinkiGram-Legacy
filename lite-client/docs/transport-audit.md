@@ -51,6 +51,12 @@ raw TCP fallback in Legacy's `bridge.py` is intentionally excluded. No custom
 relays, fake TLS or test DC routing are enabled. The host test uses real local
 sockets and a fake WSS peer; live WSS and Android crypto providers need testing.
 
+`:stream-crypto` uses the platform AES-256/CTR provider with block-aligned
+updates. A partial block is consumed across successive fragments. Relay reuses
+the frame buffer, with 8 KiB of scratch per direction instead of additional
+packet-sized work arrays. A fragmented NIST SP 800-38A F.5.5 vector runs in
+the preview and JNI probe, and must pass before creating the real client.
+
 The native build links `route_guard.c` into tdjsonjava using `--wrap` for
 socket/connect/getaddrinfo. With no selected port it rejects new sockets. When
 selected, it accepts TCP to 127.0.0.1 on that exact port and numeric lookups only.

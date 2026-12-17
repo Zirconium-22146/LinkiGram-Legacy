@@ -26,7 +26,7 @@ assert "minSdk 21" in build
 assert "clientCheckImplementation project(':transport')" in build
 assert "debugImplementation project(':chat-model')" in build
 assert "debugImplementation project(':transport')" not in build
-for source in ('app/src/preview', 'app/src/chatUi', 'chat-model/src/main'):
+for source in ('app/src/preview', 'app/src/chatUi', 'chat-model/src/main', 'stream-crypto/src/main'):
     for java in (ROOT / source).rglob('*.java'):
         assert not re.search(r'\b(JsonClient|ClientLoop|NativeRoute|okhttp3|java\.net)\b', java.read_text()), java
 assert "'compileClientCheckJavaWithJavac'" in build
@@ -97,7 +97,8 @@ public class GateTest {
     elif os.environ.get('GITHUB_ACTIONS') == 'true':
         raise RuntimeError('CI requires a C compiler with --wrap support')
     transport = ROOT / 'transport/src/main/java/org/linkigram/lite/transport'
-    subprocess.run(['javac', '--release', '8', '-d', temp, transport / 'Relay.java',
+    crypto = ROOT / 'stream-crypto/src/main/java/org/linkigram/lite/crypto/CtrStream.java'
+    subprocess.run(['javac', '--release', '8', '-d', temp, crypto, transport / 'Relay.java',
                     transport / 'LoopbackBridge.java', ROOT / 'tools/BridgeTest.java'], check=True)
     subprocess.run(['java', '-cp', temp, 'org.linkigram.lite.transport.BridgeTest'], check=True, timeout=30)
 print("PASS: offline manifest, independent identity, signing contract, native pin and production deny gate")

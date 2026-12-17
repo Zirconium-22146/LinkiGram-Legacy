@@ -11,6 +11,7 @@ import android.widget.TextView;
 import org.drinkless.tdlib.JsonClient;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.linkigram.lite.crypto.CtrStream;
 import org.linkigram.lite.transport.ConnectionGate;
 import org.linkigram.lite.transport.NativeRoute;
 
@@ -31,10 +32,11 @@ public final class MainActivity extends Activity {
         if (BuildConfig.NATIVE_PROBE) {
             TextView status = addText(content, "Загрузка библиотеки…", 16);
             new Thread(() -> {
+                String aes = CtrStream.supported() ? "AES-CTR работает" : "Ошибка AES-CTR";
                 String result = TdProbe.check(MainActivity::readOption,
                         BuildConfig.TD_VERSION, BuildConfig.TD_REVISION);
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) status.setText(result);
+                    if (!isFinishing() && !isDestroyed()) status.setText(aes + "\n" + result);
                 });
             }, "Lite-TDLib-check").start();
         } else {

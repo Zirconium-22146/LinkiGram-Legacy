@@ -4,6 +4,7 @@ import org.drinkless.tdlib.JsonClient;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.linkigram.lite.BuildConfig;
+import org.linkigram.lite.crypto.CtrStream;
 
 /** JSONJava is exclusively owned by ClientLoop. Check the loaded DSO before creating a client. */
 public final class AndroidClient implements ClientLoop.NativeClient {
@@ -22,7 +23,7 @@ public final class AndroidClient implements ClientLoop.NativeClient {
 
     @Override public boolean selectPort(int expected, int next) {
         if (!verified) {
-            if (expected != 0 || next != 0) return false;
+            if (expected != 0 || next != 0 || !CtrStream.supported()) return false;
             try {
                 JSONObject quiet = execute("{\"@type\":\"setLogVerbosityLevel\",\"new_verbosity_level\":0}");
                 if (!"ok".equals(quiet.opt("@type")) || !NativeRoute.isBlocked()

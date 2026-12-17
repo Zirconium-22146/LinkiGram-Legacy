@@ -83,6 +83,7 @@ if (probe == 'true') {
 }
 
 dependencies {
+    implementation project(':stream-crypto')
     clientCheckImplementation project(':transport')
     if (probe != 'true') debugImplementation project(':chat-model')
 }

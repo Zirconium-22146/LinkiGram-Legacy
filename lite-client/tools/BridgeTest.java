@@ -1,11 +1,13 @@
 package org.linkigram.lite.transport;
 
+import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -15,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.linkigram.lite.crypto.CtrStream;
 
 /** Real localhost sockets with a deterministic, in-memory remote endpoint. */
 public final class BridgeTest {
@@ -79,7 +82,42 @@ public final class BridgeTest {
         return local;
     }
 
+    static void fragments() throws Exception {
+        check(CtrStream.supported());
+        byte[] secret = new byte[16];
+        SecureRandom random = new SecureRandom();
+        random.nextBytes(secret);
+        for (int tag : new int[]{0xefefefef, 0xdddddddd, 0xeeeeeeee}) {
+            byte[] init = localHeader((short)2, tag);
+            int length = tag == 0xdddddddd ? 32771 : 32768;
+            byte[] packet = new byte[length + 4];
+            random.nextBytes(packet);
+            ByteBuffer.wrap(packet).order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt(tag == 0xefefefef ? ((length / 4) << 8) | 255 : length | 0x80000000);
+            byte[] body = concat(packet, packet);
+            byte[] data = wire(init, secret, body);
+            Relay relay = new Relay(Arrays.copyOf(data, 64), secret, random);
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(data, 64, body.length) {
+                @Override public int read(byte[] b, int off, int len) { return super.read(b, off, Math.min(len, 7)); }
+            });
+            byte[] out = concat(relay.upstream(in), relay.upstream(in));
+            byte[] plain = transform(relay.init, null, false, concat(relay.init, out));
+            check(in.read() == -1 && Arrays.equals(body, Arrays.copyOfRange(plain, 64, plain.length)));
+            byte[] reply = transform(relay.init, null, true, body);
+            int position = 0;
+            for (int chunk : new int[]{0, 1, 2, 3, 9, 1, 17, 8191, 8192, 8193, Integer.MAX_VALUE}) {
+                int n = Math.min(chunk, reply.length - position);
+                byte[] fragment = Arrays.copyOfRange(reply, position, position+n);
+                System.arraycopy(relay.downstream(fragment), 0, reply, position, n);
+                position += n;
+            }
+            check(position == reply.length && Arrays.equals(body, transform(init, secret, true, reply)));
+        }
+        System.out.println("PASS: AES-256 CTR known answer, fragmented reads, extended headers and chunk boundaries");
+    }
+
     public static void main(String[] args) throws Exception {
+        fragments();
         Fake remote = new Fake();
         AtomicInteger failures = new AtomicInteger();
         try (LoopbackBridge bridge = new LoopbackBridge(remote, failures::incrementAndGet)) {
