@@ -1,0 +1,108 @@
+plugins { id 'com.android.application' }
+
+def signingEnv = ['LITE_KEYSTORE_PATH', 'LITE_KEYSTORE_PASSWORD',
+                  'LITE_KEY_ALIAS', 'LITE_KEY_PASSWORD']
+def hasLiteSigning = signingEnv.every { System.getenv(it)?.trim() }
+def td = new groovy.json.JsonSlurper().parse(rootProject.file('native/dependencies.json')).tdlib
+def probe = providers.gradleProperty('liteNative').orElse('false').get()
+if (!(probe in ['true', 'false'])) throw new GradleException('liteNative must be true or false')
+def nativeDir = rootProject.file('.native/package')
+
+android {
+    namespace 'org.linkigram.lite'
+    compileSdk 35
+    buildFeatures { buildConfig true }
+    defaultConfig {
+        applicationId 'org.linkigram.lite'
+        minSdk 21
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0-foundation'
+        ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' }
+        buildConfigField 'boolean', 'NATIVE_PROBE', 'false'
+        buildConfigField 'String', 'TD_VERSION', '"' + td.version + '"'
+        buildConfigField 'String', 'TD_REVISION', '"' + td.revision + '"'
+    }
+    signingConfigs {
+        if (hasLiteSigning) {
+            liteRelease {
+                storeFile file(System.getenv('LITE_KEYSTORE_PATH'))
+                storePassword System.getenv('LITE_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('LITE_KEY_ALIAS')
+                keyPassword System.getenv('LITE_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            if (probe == 'true') {
+                applicationIdSuffix '.nativeprobe.debug'
+                versionNameSuffix '-jni'
+                buildConfigField 'boolean', 'NATIVE_PROBE', 'true'
+            }
+        }
+        // Compile the future client against the real Android SDK. No native payload,
+        // network permission or Telegram API credentials in this build type.
+        clientCheck {
+            applicationIdSuffix '.clientcheck'
+            matchingFallbacks = ['debug']
+            buildConfigField 'int', 'LITE_API_ID', '0'
+            buildConfigField 'String', 'LITE_API_HASH', '""'
+        }
+        release {
+            if (hasLiteSigning) signingConfig signingConfigs.liteRelease
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    sourceSets.clientCheck.java.srcDir 'src/chatUi/java'
+    if (probe == 'true') {
+        sourceSets.debug.jniLibs.srcDir new File(nativeDir, 'jniLibs')
+        sourceSets.debug.assets.srcDir new File(nativeDir, 'assets')
+        // Upstream already stripped this binary. Keep the exact audited bytes.
+        packaging.jniLibs.keepDebugSymbols += ['**/libtdjsonjava.so']
+    } else {
+        sourceSets.debug.java.srcDir 'src/chatUi/java'
+        sourceSets.debug.java.srcDir 'src/preview/java'
+        sourceSets.debug.manifest.srcFile 'src/preview/AndroidManifest.xml'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError true; checkReleaseBuilds true }
+}
+
+if (probe == 'true') {
+    def verifyPayload = tasks.register('verifyNativePayload', Exec) {
+        workingDir rootProject.projectDir
+        commandLine 'python3', 'native/verify.py', 'payload'
+    }
+    tasks.matching { it.name == 'preDebugBuild' }.configureEach { dependsOn verifyPayload }
+}
+
+dependencies {
+    implementation project(':stream-crypto')
+    clientCheckImplementation project(':transport')
+    if (probe != 'true') debugImplementation project(':chat-model')
+}
+
+// Check integration on the existing offline CI job, without packaging it into debug.
+tasks.matching { it.name == 'preDebugBuild' }.configureEach {
+    dependsOn ':transport:checkProxyStartup', 'compileClientCheckJavaWithJavac'
+}
+
+// Release must never silently use the Legacy key, debug key, or no key.
+tasks.configureEach {
+    if (name == 'preReleaseBuild') {
+        doFirst {
+            if (!hasLiteSigning) {
+                throw new GradleException('Release needs all four LITE_* signing variables; see docs/signing.md')
+            }
+            if (!file(System.getenv('LITE_KEYSTORE_PATH')).isFile()) {
+                throw new GradleException('Lite keystore file does not exist')
+            }
+        }
+    }
+}

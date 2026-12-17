@@ -1,0 +1,422 @@
+package org.linkigram.lite;
+
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import org.linkigram.lite.transport.ChatStore;
+import org.linkigram.lite.transport.ChatStore.Chat;
+import org.linkigram.lite.transport.ChatStore.Message;
+
+/** The same Android views render local fixtures and the verified client's projection. */
+final class ChatPanel extends LinearLayout {
+    private static final int BLUE = 0xff527da3, ACCENT = 0xff338abd;
+    private static final int INK = 0xff222222, MUTED = 0xff758493;
+    private static final int[] AVATAR_COLORS = {0xff5b9bd5, 0xff9b79c8, 0xff56aa88,
+            0xffdb8972, 0xff6a95ba, 0xff68a8a4};
+    interface Actions {
+        void open(long id);
+        void more();
+        void edit(String text);
+        void send();
+    }
+
+    private final ChatStore store;
+    private final boolean thread;
+    private final TextView title, empty, status, notice;
+    private final ListView list;
+    private final Rows rows = new Rows();
+    private final Button more;
+    private final String mode;
+    private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.getDefault());
+    private final SimpleDateFormat day = new SimpleDateFormat("d MMM", Locale.getDefault());
+    private final SimpleDateFormat dateKey = new SimpleDateFormat("yyyyDDD", Locale.US);
+    private String today;
+    private String query = "";
+    private Button send;
+    private EditText input;
+    private boolean updating;
+
+    ChatPanel(Context context, ChatStore store, Actions actions, boolean offline) {
+        super(context);
+        this.store = store;
+        thread = store.current() != null;
+        mode = offline ? "Демо · без сети" : "Через обход";
+        setOrientation(VERTICAL);
+        setBackgroundColor(0xffffffff);
+        LinearLayout bar = new LinearLayout(context);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(BLUE);
+        if (thread) {
+            bar.addView(icon("‹", "К чатам", () -> actions.open(0)), new LayoutParams(dp(48), dp(56)));
+            TextView avatar = avatar(16);
+            bindAvatar(avatar, store.current());
+            bar.addView(avatar, new LayoutParams(dp(38), dp(38)));
+        } else {
+            bar.addView(icon("≡", "Меню", this::menu), new LayoutParams(dp(56), dp(56)));
+        }
+        LinearLayout labels = new LinearLayout(context);
+        labels.setOrientation(VERTICAL);
+        labels.setPadding(dp(8), dp(4), dp(8), dp(4));
+        title = text(19, 0xffffffff);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        labels.addView(title);
+        status = text(13, 0xffd4ecff);
+        status.setText(mode);
+        labels.addView(status);
+        bar.addView(labels, new LayoutParams(0, -2, 1));
+        if (!thread) {
+            bar.addView(icon("⌕", "Поиск по чатам", this::search), new LayoutParams(dp(48), dp(56)));
+        }
+        addView(bar, new LayoutParams(-1, dp(56)));
+        more = button(thread ? "Загрузить предыдущие сообщения" : "Загрузить ещё чаты", actions::more);
+
+        notice = text(14, 0xffa32121);
+        notice.setPadding(dp(12), dp(5), dp(12), dp(5));
+        notice.setVisibility(GONE);
+        addView(notice, new LayoutParams(-1, -2));
+
+        empty = text(16, 0xff506b7e);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(0, dp(20), 0, dp(8));
+        addView(empty);
+        list = new ListView(context);
+        list.setSaveEnabled(false);
+        list.setDividerHeight(0);
+        if (thread) {
+            list.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xffcedfce, 0xffb5cdd1}));
+            list.addHeaderView(more, null, false);
+        } else {
+            list.addFooterView(more, null, false);
+        }
+        list.setAdapter(rows);
+        addView(list, new LayoutParams(-1, 0, 1));
+        if (!thread) {
+            list.setOnItemClickListener((parent, view, index, id) -> actions.open(id));
+            return;
+        }
+        list.setStackFromBottom(true);
+        LinearLayout composer = new LinearLayout(context);
+        composer.setBackgroundColor(0xffffffff);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(dp(16), 0, dp(4), 0);
+        input = new EditText(context);
+        input.setHint("Сообщение");
+        input.setTextSize(16);
+        input.setBackgroundColor(0x00000000);
+        input.setMinHeight(dp(52));
+        input.setSaveEnabled(false);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMaxLines(4);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(4096)});
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (!updating) actions.edit(s.toString());
+                send.setEnabled(input.isEnabled() && !s.toString().trim().isEmpty());
+            }
+        });
+        composer.addView(input, new LayoutParams(0, -2, 1));
+        send = button("➤", actions::send);
+        send.setTextSize(23);
+        send.setPadding(0, 0, 0, 0);
+        send.setContentDescription(offline ? "Добавить в демо" : "Отправить сообщение");
+        composer.addView(send, new LayoutParams(dp(52), dp(52)));
+        addView(composer, new LayoutParams(-1, -2));
+    }
+
+    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
+
+    private TextView avatar(int size) {
+        TextView view = text(size, 0xffffffff);
+        view.setGravity(Gravity.CENTER);
+        view.setTypeface(Typeface.DEFAULT_BOLD);
+        return view;
+    }
+
+    private void bindAvatar(TextView view, Chat chat) {
+        String title = chat.title().trim();
+        view.setText(title.isEmpty() ? "?" : title.substring(0, title.offsetByCodePoints(0, 1)));
+        int color = AVATAR_COLORS[(int) ((chat.id & Long.MAX_VALUE) % AVATAR_COLORS.length)];
+        view.setBackground(shape(color, 50));
+    }
+
+    private Button icon(String glyph, String description, Runnable click) {
+        Button view = button(glyph, click);
+        view.setTextColor(0xffffffff);
+        view.setTextSize(29);
+        view.setPadding(0, 0, 0, 0);
+        view.setContentDescription(description);
+        return view;
+    }
+
+    private void menu() {
+        Dialog drawer = new Dialog(getContext());
+        drawer.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout items = new LinearLayout(getContext());
+        items.setOrientation(VERTICAL);
+        items.setBackgroundColor(0xffffffff);
+        LinearLayout profile = new LinearLayout(getContext());
+        profile.setOrientation(VERTICAL);
+        profile.setGravity(Gravity.BOTTOM);
+        profile.setPadding(dp(18), 0, dp(18), dp(14));
+        profile.setBackgroundColor(BLUE);
+        TextView name = text(20, 0xffffffff);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setText("LinkiGram Lite");
+        profile.addView(name);
+        TextView hint = text(13, 0xffd4ecff);
+        hint.setText(status.getText());
+        profile.addView(hint);
+        items.addView(profile, new LayoutParams(-1, dp(112)));
+        drawerItem(items, "Все чаты", () -> { drawer.dismiss(); setQuery(""); });
+        drawerItem(items, "Поиск по чатам", () -> { drawer.dismiss(); search(); });
+        drawerItem(items, "О приложении", () -> {
+            drawer.dismiss();
+            new AlertDialog.Builder(getContext()).setTitle("LinkiGram Lite")
+                    .setMessage(status.getText()).setPositiveButton("Закрыть", null).show();
+        });
+        drawer.setContentView(items);
+        drawer.show();
+        Window window = drawer.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setGravity(Gravity.START | Gravity.TOP);
+            window.setLayout(Math.min(dp(304), Math.max(dp(160), getWidth() - dp(56))), -1);
+        }
+    }
+
+    private void drawerItem(LinearLayout items, String label, Runnable action) {
+        Button entry = button(label, action);
+        entry.setTextSize(16);
+        entry.setTextColor(INK);
+        entry.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        entry.setPaddingRelative(dp(24), 0, dp(12), 0);
+        items.addView(entry, new LayoutParams(-1, dp(50)));
+    }
+
+    private void search() {
+        EditText field = new EditText(getContext());
+        field.setSingleLine(true);
+        field.setHint("Название чата или текст превью");
+        field.setText(query);
+        field.setSelectAllOnFocus(true);
+        new AlertDialog.Builder(getContext()).setTitle("Поиск по загруженным чатам").setView(field)
+                .setPositiveButton("Найти", (dialog, which) -> setQuery(field.getText().toString().trim()))
+                .setNeutralButton("Сбросить", (dialog, which) -> setQuery(""))
+                .setNegativeButton("Отмена", null).show();
+    }
+
+    private void setQuery(String value) {
+        query = value;
+        title.setText(query.isEmpty() ? "LinkiGram Lite" : "Поиск: " + query);
+        showRows();
+        list.setSelection(0);
+    }
+
+    void offlineCheck(boolean passed) {
+        status.setText(passed ? "Демо · без сети · AES ✓" : "Демо · без сети · сбой AES");
+    }
+
+    private TextView text(int size, int color) {
+        TextView label = new TextView(getContext());
+        label.setTextSize(size);
+        label.setTextColor(color);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        return label;
+    }
+
+    private Button button(String label, Runnable click) {
+        Button button = new Button(getContext(), null, android.R.attr.borderlessButtonStyle);
+        button.setAllCaps(false);
+        button.setText(label);
+        button.setTextColor(0xff16608e);
+        button.setOnClickListener(v -> click.run());
+        return button;
+    }
+
+    void update(String draft, boolean sending, boolean hasMoreChats) {
+        update(draft, sending, hasMoreChats, 0);
+    }
+
+    void update(String draft, boolean sending, boolean hasMoreChats, int error) {
+        title.setText(thread ? store.current().title() : query.isEmpty() ? "LinkiGram Lite" : "Поиск: " + query);
+        notice.setVisibility(error == 0 ? GONE : VISIBLE);
+        notice.setText(error == -3 ? "Не получилось выполнить действие. Попробуй ещё раз."
+                : error == 429 ? "Слишком много попыток. Попробуй позже."
+                : "Telegram отклонил запрос. Код: " + error);
+        more.setVisibility((thread ? store.exhausted() : !hasMoreChats) ? GONE : VISIBLE);
+        more.setEnabled(!store.loading());
+        if (thread) {
+            if (!draft.contentEquals(input.getText())) {
+                updating = true;
+                input.setText(draft);
+                input.setSelection(input.length());
+                updating = false;
+            }
+            input.setEnabled(!sending);
+            send.setEnabled(!sending && !draft.trim().isEmpty());
+        }
+        showRows();
+    }
+
+    private void showRows() {
+        int header = thread ? 1 : 0;
+        int first = list.getFirstVisiblePosition() - header;
+        int y = list.getChildCount() == 0 ? 0 : list.getChildAt(0).getTop();
+        boolean bottom = rows.isEmpty() || list.getLastVisiblePosition() >= rows.getCount() - 1 + header;
+        long anchor = first >= 0 && first < rows.getCount() ? rows.getItemId(first) : 0;
+        long previousOldest = rows.isEmpty() ? 0 : rows.getItemId(0);
+        rows.data = thread ? store.messages() : matchingChats();
+        today = dateKey.format(new Date());
+        rows.notifyDataSetChanged();
+        empty.setVisibility(rows.isEmpty() ? VISIBLE : GONE);
+        empty.setText(store.loading() ? "Загружаем историю…" : thread ? "Нет сообщений"
+                : query.isEmpty() ? "Пока нет чатов" : "В загруженных чатах ничего не найдено");
+        if (rows.isEmpty()) return;
+        if (thread && bottom && (previousOldest == 0 || previousOldest == rows.getItemId(0))) {
+            list.setSelection(rows.getCount() - 1 + header);
+        } else if (thread || first > 0) {
+            for (int i = 0; i < rows.getCount(); i++) if (rows.getItemId(i) == anchor) {
+                list.setSelectionFromTop(i + header, y);
+                break;
+            }
+        }
+    }
+
+    private List<Chat> matchingChats() {
+        List<Chat> chats = store.chats();
+        if (query.isEmpty()) return chats;
+        String needle = query.toLowerCase(Locale.ROOT);
+        List<Chat> matches = new ArrayList<>();
+        for (Chat chat : chats) {
+            if (chat.title().toLowerCase(Locale.ROOT).contains(needle)
+                    || chat.preview().toLowerCase(Locale.ROOT).contains(needle)) matches.add(chat);
+        }
+        return matches;
+    }
+
+    private String timestamp(int seconds, boolean timeOnly) {
+        if (seconds <= 0) return "";
+        Date value = new Date(seconds * 1000L);
+        return (timeOnly || dateKey.format(value).equals(today) ? clock : day).format(value);
+    }
+
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(radius));
+        return background;
+    }
+
+    private final class Rows extends BaseAdapter {
+        private List<?> data = Collections.emptyList();
+        @Override public boolean hasStableIds() { return true; }
+        @Override public int getCount() { return data.size(); }
+        @Override public Object getItem(int i) { return data.get(i); }
+        @Override public long getItemId(int i) {
+            Object item = getItem(i);
+            return item instanceof Chat ? ((Chat) item).id : ((Message) item).id;
+        }
+        @Override public View getView(int i, View recycled, ViewGroup parent) {
+            LinearLayout row = (LinearLayout) recycled;
+            if (row == null) {
+                row = new LinearLayout(getContext());
+                if (thread) {
+                    LinearLayout bubble = new LinearLayout(getContext());
+                    bubble.setOrientation(VERTICAL);
+                    TextView content = new TextView(getContext());
+                    content.setTextSize(16);
+                    content.setTextColor(INK);
+                    bubble.addView(content);
+                    TextView info = text(11, MUTED);
+                    info.setGravity(Gravity.END);
+                    bubble.addView(info, new LayoutParams(-1, -2));
+                    row.addView(bubble, new LayoutParams(-2, -2));
+                } else {
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(12), dp(8), dp(12), 0);
+                    row.addView(avatar(20), new LayoutParams(dp(52), dp(52)));
+                    LinearLayout summary = new LinearLayout(getContext());
+                    summary.setOrientation(VERTICAL);
+                    summary.setPadding(dp(12), 0, 0, 0);
+                    TextView name = text(17, INK);
+                    name.setTypeface(Typeface.DEFAULT_BOLD);
+                    summary.addView(pair(name, text(12, MUTED)));
+                    TextView badge = text(12, 0xffffffff);
+                    badge.setBackground(shape(ACCENT, 12));
+                    badge.setPadding(dp(6), dp(2), dp(6), dp(2));
+                    summary.addView(pair(text(15, MUTED), badge), new LayoutParams(-1, dp(30)));
+                    View divider = new View(getContext());
+                    divider.setBackgroundColor(0xffe6ebef);
+                    summary.addView(divider, new LayoutParams(-1, dp(1)));
+                    row.addView(summary, new LayoutParams(0, -2, 1));
+                }
+            }
+            if (thread) {
+                Message m = (Message) getItem(i);
+                LinearLayout bubble = (LinearLayout) row.getChildAt(0);
+                row.setGravity(m.outgoing ? Gravity.END : Gravity.START);
+                row.setPaddingRelative(dp(m.outgoing ? 46 : 10), dp(3), dp(m.outgoing ? 10 : 46), dp(3));
+                bubble.setBackground(shape(m.outgoing ? 0xffefffde : 0xffffffff, 10));
+                bubble.setPadding(dp(10), dp(6), dp(10), dp(4));
+                ((TextView) bubble.getChildAt(0)).setText(m.text());
+                TextView info = (TextView) bubble.getChildAt(1);
+                String meta = timestamp(m.date, true);
+                if (!m.status.isEmpty()) meta += (meta.isEmpty() ? "" : "  ") + m.status;
+                else if (m.outgoing && !meta.isEmpty()) meta += "  ✓";
+                info.setText(meta);
+                info.setVisibility(meta.isEmpty() ? GONE : VISIBLE);
+            } else {
+                Chat c = (Chat) getItem(i);
+                bindAvatar((TextView) row.getChildAt(0), c);
+                LinearLayout summary = (LinearLayout) row.getChildAt(1);
+                LinearLayout heading = (LinearLayout) summary.getChildAt(0);
+                LinearLayout detail = (LinearLayout) summary.getChildAt(1);
+                ((TextView) heading.getChildAt(0)).setText(c.title());
+                String stamp = timestamp(c.date(), false);
+                ((TextView) heading.getChildAt(1)).setText(c.pinned() ? (stamp.isEmpty() ? "◆" : "◆  " + stamp) : stamp);
+                ((TextView) detail.getChildAt(0)).setText((c.outgoing() ? "Ты: " : "") + c.preview());
+                TextView badge = (TextView) detail.getChildAt(1);
+                badge.setVisibility(c.unread() > 0 ? VISIBLE : GONE);
+                badge.setText(c.unread() > 999 ? "999+" : Integer.toString(c.unread()));
+            }
+            return row;
+        }
+    }
+
+    private LinearLayout pair(TextView left, TextView right) {
+        LinearLayout row = new LinearLayout(getContext());
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LayoutParams space = new LayoutParams(0, -2, 1);
+        space.setMarginEnd(dp(6));
+        row.addView(left, space);
+        row.addView(right, new LayoutParams(-2, -2));
+        return row;
+    }
+}
