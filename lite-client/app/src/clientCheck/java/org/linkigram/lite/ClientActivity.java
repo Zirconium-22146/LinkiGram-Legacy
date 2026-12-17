@@ -173,6 +173,8 @@ public final class ClientActivity extends Activity {
             }
             return;
         }
-        panel.update(model.drafts.text(id), model.drafts.sending(id), true);
+        int chatError = model.drafts.error(id);
+        panel.update(model.drafts.text(id), model.drafts.sending(id), model.hasMoreChats,
+                model.error == 0 ? chatError : model.error);
     }
 }

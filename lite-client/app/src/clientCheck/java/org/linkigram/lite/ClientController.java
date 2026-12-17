@@ -8,6 +8,7 @@ import org.linkigram.lite.transport.AndroidClient;
 import org.linkigram.lite.transport.ChatStore;
 import org.linkigram.lite.transport.ClientLoop;
 import org.linkigram.lite.transport.Drafts;
+import org.linkigram.lite.transport.PendingSends;
 import org.linkigram.lite.transport.LiteSession.Step;
 
 /** Retained across configuration changes. Only the main thread updates the projection. */
@@ -21,7 +22,9 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     Step step = Step.ROUTING;
     boolean busy;
     int error;
+    boolean hasMoreChats = true;
     final Drafts drafts = new Drafts();
+    private final PendingSends pendingSends = new PendingSends();
 
     ClientController(Context app) {
         if (BuildConfig.LITE_API_ID <= 0) {
@@ -53,6 +56,8 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     private void clear() {
         store.clear();
         drafts.clear();
+        pendingSends.clear();
+        hasMoreChats = true;
     }
 
     private void render() {
@@ -79,11 +84,34 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
             long chat = event.optLong("lite_chat_id");
             boolean history = "getChatHistory".equals(method);
             if (history && !store.acceptPage(event)) return;
-            if ("sendMessage".equals(method)) {
-                drafts.finish(chat, "message".equals(kind) ? 0 : event.optInt("code", -3));
+            boolean endOfChatList = "loadChats".equals(method) && "error".equals(kind)
+                    && event.optInt("code") == 404;
+            if (endOfChatList) {
+                hasMoreChats = false;
+                error = 0;
+            }
+            if ("sendMessage".equals(method) && "error".equals(kind)) {
+                if (pendingSends.cancel(chat)) drafts.finish(chat, event.optInt("code", -3));
+            } else if ("sendMessage".equals(method) && "message".equals(kind)) {
+                Integer result = pendingSends.localMessage(chat, event.optLong("id"));
+                if (result != null) drafts.finish(chat, result);
+            } else if ("updateMessageSendSucceeded".equals(kind)) {
+                JSONObject message = event.optJSONObject("message");
+                if (message != null) chat = message.optLong("chat_id");
+                if (pendingSends.finish(chat, event.optLong("old_message_id"), 0)) drafts.finish(chat, 0);
+            } else if ("updateMessageSendFailed".equals(kind)) {
+                JSONObject message = event.optJSONObject("message");
+                JSONObject failure = event.optJSONObject("error");
+                if (message != null) chat = message.optLong("chat_id");
+                int code = failure == null ? -3 : failure.optInt("code", -3);
+                if (pendingSends.finish(chat, event.optLong("old_message_id"), code)) {
+                    drafts.finish(chat, code);
+                }
             }
             if ("error".equals(kind)) {
-                if (chat == 0 || (current != null && current.id == chat)) error = event.optInt("code", -3);
+                if (!endOfChatList && (chat == 0 || (current != null && current.id == chat))) {
+                    error = event.optInt("code", -3);
+                }
             } else if (!history) store.apply(event);
             // A cold start can deliver hundreds of updates in one frame.
             if (!scheduled) {
@@ -117,7 +145,7 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
 
     @Override public void more() {
         ChatStore.Chat current = store.current();
-        if (loop == null || store.loading() || store.exhausted()) return;
+        if (loop == null || store.loading() || store.exhausted() || (current == null && !hasMoreChats)) return;
         boolean accepted;
         if (current == null) accepted = loop.moreChats();
         else {
@@ -136,8 +164,15 @@ final class ClientController implements ClientLoop.Observer, ChatPanel.Actions {
     @Override public void send() {
         ChatStore.Chat current = store.current();
         if (current == null || loop == null || !drafts.begin(current.id)) return;
+        if (!pendingSends.begin(current.id)) {
+            drafts.finish(current.id, -3);
+            return;
+        }
         error = 0;
-        if (!loop.sendText(current.id, drafts.text(current.id))) drafts.finish(current.id, -3);
+        if (!loop.sendText(current.id, drafts.text(current.id))) {
+            pendingSends.cancel(current.id);
+            drafts.finish(current.id, -3);
+        }
         render();
     }
 }

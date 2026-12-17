@@ -166,7 +166,6 @@ public final class LiteSession implements Closeable {
         Pending pending = requests.remove(token);
         if (pending == null && (event.has("@extra") || !kind.startsWith("update"))) return false;
         String request = pending == null ? null : pending.method;
-        if ("loadChats".equals(request) && "error".equals(kind) && event.optInt("code") == 404) return false;
         if (pending != null) {
             // Even empty history pages and errors must be associated with the originating chat.
             event.put("lite_chat_id", pending.chat).put("lite_method", request);

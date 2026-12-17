@@ -39,11 +39,35 @@ final class ChatStoreTest {
         check(drafts.text(a).isEmpty() && drafts.text(b).equals("новый"));
         drafts.clear();
         check(drafts.text(b).isEmpty());
+        drafts.edit(a, "доставка ожидается");
+        check(drafts.begin(a));
+        // A sendMessage result is only a local TDLib message, not proof of delivery.
+        check(drafts.sending(a) && drafts.text(a).equals("доставка ожидается"));
+        drafts.finish(a, 503);
+        check(!drafts.sending(a) && drafts.error(a) == 503 && drafts.text(a).equals("доставка ожидается"));
+        check(drafts.begin(a));
+        drafts.finish(a, 0); // updateMessageSendSucceeded
+        check(drafts.text(a).isEmpty());
+        PendingSends pending = new PendingSends();
+        check(pending.begin(a) && pending.begin(b) && !pending.begin(a));
+        pending.localMessage(a, 71);
+        check(!pending.finish(a, 70, 0) && pending.finish(a, 71, 0));
+        check(!pending.finish(b, 2, 0)); // unrelated old send must not clear this draft
+        check(!pending.finish(b, 72, 503)); // delivery update beats request reply
+        check(Integer.valueOf(503).equals(pending.localMessage(b, 72)));
+        check(!pending.finish(b, 72, 0) && pending.begin(b));
+        check(!pending.finish(b, 73, 0));
+        check(Integer.valueOf(0).equals(pending.localMessage(b, 73)));
+        check(pending.begin(b) && !pending.finish(b, 0, 0));
+        check(pending.localMessage(b, 74) == null && !pending.finish(b, 73, 0));
+        check(pending.finish(b, 74, 0) && pending.begin(b) && pending.cancel(b));
         s.apply(chat(a, "9007199254740993"));
         s.apply(type("updateNewChat").put("chat", chat(b, "9007199254740992")));
         s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListArchive", "0")));
         check(s.chats().size() == 2 && s.chats().get(0).id == a);
-        s.apply(type("updateChatPosition").put("chat_id", b).put("position", position("chatListMain", "0")));
+        s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListMain", "0")));
+        check(s.chats().size() == 1 && s.chats().get(0).id == b);
+        s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListMain", "0")));
         check(s.chats().size() == 1);
         s.select(a);
         s.apply(type("messages").put("lite_chat_id", b).put("messages", new JSONArray()));

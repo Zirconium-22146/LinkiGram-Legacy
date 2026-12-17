@@ -34,7 +34,7 @@ final class ChatPanel extends LinearLayout {
 
     private final ChatStore store;
     private final boolean thread;
-    private final TextView title, empty, status;
+    private final TextView title, empty, status, notice;
     private final ListView list;
     private final Rows rows = new Rows();
     private final Button more;
@@ -73,6 +73,11 @@ final class ChatPanel extends LinearLayout {
         more.setTextColor(0xffffffff);
         bar.addView(more);
         addView(bar, new LayoutParams(-1, -2));
+
+        notice = text(14, 0xffa32121);
+        notice.setPadding(dp(12), dp(5), dp(12), dp(5));
+        notice.setVisibility(GONE);
+        addView(notice, new LayoutParams(-1, -2));
 
         empty = text(16, 0xff506b7e);
         empty.setGravity(Gravity.CENTER);
@@ -137,7 +142,15 @@ final class ChatPanel extends LinearLayout {
     }
 
     void update(String draft, boolean sending, boolean hasMoreChats) {
+        update(draft, sending, hasMoreChats, 0);
+    }
+
+    void update(String draft, boolean sending, boolean hasMoreChats, int error) {
         title.setText(thread ? store.current().title() : "LinkiGram Lite");
+        notice.setVisibility(error == 0 ? GONE : VISIBLE);
+        notice.setText(error == -3 ? "Не получилось выполнить действие. Попробуй ещё раз."
+                : error == 429 ? "Слишком много попыток. Попробуй позже."
+                : "Telegram отклонил запрос. Код: " + error);
         more.setVisibility((thread ? store.exhausted() : !hasMoreChats) ? GONE : VISIBLE);
         more.setEnabled(!store.loading());
         if (thread) {

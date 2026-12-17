@@ -156,8 +156,10 @@ public final class ProxyStartupTest {
             check(t.call(12, "openChat").getLong("chat_id") == id + 1);
             check(s.switchChat(id + 1, 0));
             check(t.call(13, "closeChat").getLong("chat_id") == id + 1);
-            check(!s.receive(type("error").put("code",404).put("@client_id",17)
-                    .put("@extra",t.calls.get(7).get("@extra")), 4));
+            JSONObject complete = type("error").put("code",404).put("@client_id",17)
+                    .put("@extra",t.calls.get(7).get("@extra"));
+            check(s.receive(complete, 4) && "loadChats".equals(complete.getString("lite_method"))
+                    && complete.getLong("lite_chat_id") == 0);
             check(s.history(id, 1234, 77) && !s.sendText(id, "   "));
             check(t.call(14, "getChatHistory").getLong("chat_id") == id);
             check(!t.calls.get(14).has("lite_page") && t.calls.get(14).getLong("from_message_id") == 1234);
