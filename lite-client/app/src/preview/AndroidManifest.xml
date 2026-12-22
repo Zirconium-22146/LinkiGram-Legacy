@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application>
+    <application android:label="LinkiGram Legacy Lite"
+        android:icon="@drawable/ic_launcher_dr" android:roundIcon="@drawable/ic_launcher_dr">
         <activity android:name=".MainActivity" tools:node="remove" />
         <activity android:name=".PreviewActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize">
