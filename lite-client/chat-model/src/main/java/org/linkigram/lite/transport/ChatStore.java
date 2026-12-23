@@ -17,7 +17,8 @@ public final class ChatStore {
         private String title = "", preview = "";
         private int unread;
         private int date;
-        private boolean pinned, outgoing;
+        private boolean pinned, outgoing, group;
+        private String draft = "";
 
         Chat(long id) { this.id = id; }
         public String title() { return title.isEmpty() ? Long.toString(id) : title; }
@@ -26,6 +27,8 @@ public final class ChatStore {
         public int date() { return date; }
         public boolean pinned() { return pinned; }
         public boolean outgoing() { return outgoing; }
+        public boolean group() { return group; }
+        public String draft() { return draft; }
 
         void position(JSONObject p) {
             JSONObject list = p == null ? null : p.optJSONObject("list");
@@ -160,7 +163,18 @@ public final class ChatStore {
                 if (c == null || c.optLong("id") == 0) return;
                 Chat row = new Chat(c.optLong("id"));
                 row.title = c.optString("title", "");
+                JSONObject chatType = c.optJSONObject("type");
+                if (chatType != null) {
+                    String typeName = chatType.optString("@type");
+                    row.group = "chatTypeBasicGroup".equals(typeName)
+                            || ("chatTypeSupergroup".equals(typeName)
+                            && !chatType.optBoolean("is_channel"));
+                }
                 row.unread = c.optInt("unread_count");
+                JSONObject initialDraft = c.optJSONObject("draft_message");
+                JSONObject initialText = initialDraft == null ? null : initialDraft.optJSONObject("input_message_text");
+                JSONObject initialFormatted = initialText == null ? null : initialText.optJSONObject("text");
+                row.draft = initialFormatted == null ? "" : summary(initialFormatted.optString("text", ""));
                 row.last(c.optJSONObject("last_message"));
                 row.positions(c.optJSONArray("positions"));
                 chats.put(row.id, row);
@@ -177,6 +191,10 @@ public final class ChatStore {
             case "updateChatLastMessage": case "updateChatDraftMessage":
                 if (chat == null) return;
                 if ("updateChatLastMessage".equals(kind)) chat.last(event.optJSONObject("last_message"));
+                JSONObject draft = event.optJSONObject("draft_message");
+                JSONObject draftText = draft == null ? null : draft.optJSONObject("input_message_text");
+                JSONObject formatted = draftText == null ? null : draftText.optJSONObject("text");
+                chat.draft = formatted == null ? "" : summary(formatted.optString("text", ""));
                 chat.positions(event.optJSONArray("positions"));
                 break;
             case "messages":

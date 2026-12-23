@@ -93,7 +93,7 @@ public final class ClientActivity extends Activity {
     private void build() {
         LinearLayout body = column();
         body.setFitsSystemWindows(true);
-        if (screen != Step.CHATS) label(body, "LinkiGram Lite", 23).setTypeface(Typeface.DEFAULT_BOLD);
+        if (screen != Step.CHATS) label(body, "LinkiGram Legacy Lite", 23).setTypeface(Typeface.DEFAULT_BOLD);
         notice = label(body, "", 15);
         notice.setTextColor(0xffac2929);
         input = null;

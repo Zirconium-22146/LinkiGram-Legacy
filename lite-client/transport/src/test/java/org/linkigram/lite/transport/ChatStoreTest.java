@@ -62,6 +62,9 @@ final class ChatStoreTest {
         check(pending.localMessage(b, 74) == null && !pending.finish(b, 73, 0));
         check(pending.finish(b, 74, 0) && pending.begin(b) && pending.cancel(b));
         JSONObject pinned = chat(a, "9007199254740993");
+        pinned.put("type", new JSONObject().put("@type", "chatTypeSupergroup").put("is_channel", false));
+        pinned.put("draft_message", new JSONObject().put("input_message_text",
+                new JSONObject().put("text", new JSONObject().put("text", "записать позже"))));
         pinned.getJSONArray("positions").getJSONObject(0).put("is_pinned", true);
         pinned.put("last_message", message(a, 50).put("date", 1700000000).put("is_outgoing", true));
         s.apply(pinned);
@@ -69,7 +72,8 @@ final class ChatStoreTest {
         s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListArchive", "0")));
         check(s.chats().size() == 2 && s.chats().get(0).id == a);
         ChatStore.Chat preview = s.chats().get(0);
-        check(preview.pinned() && preview.outgoing() && preview.date() == 1700000000);
+        check(preview.pinned() && preview.outgoing() && preview.date() == 1700000000
+                && preview.group() && preview.draft().equals("записать позже"));
         s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListMain", "0")));
         check(s.chats().size() == 1 && s.chats().get(0).id == b);
         s.apply(type("updateChatPosition").put("chat_id", a).put("position", position("chatListMain", "0")));

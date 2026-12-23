@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         int padding = (int) (24 * getResources().getDisplayMetrics().density);
         content.setPadding(padding, padding, padding, padding);
-        addText(content, "LinkiGram Lite", 28);
+        addText(content, "LinkiGram Legacy Lite", 28);
         addText(content, BuildConfig.NATIVE_PROBE ? "Проверка TDLib" : "Основа нового клиента · 0.1", 18);
         addText(content, "Android " + Build.VERSION.RELEASE + " · API " + Build.VERSION.SDK_INT, 16);
         if (BuildConfig.NATIVE_PROBE) {

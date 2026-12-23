@@ -55,6 +55,8 @@ final class ChatPanel extends LinearLayout {
     private final SimpleDateFormat dateKey = new SimpleDateFormat("yyyyDDD", Locale.US);
     private String today;
     private String query = "";
+    private int filter = 0; // 0 all, 1 unread, 2 groups, 3 pinned
+    private TextView filterLabel;
     private Button send;
     private EditText input;
     private boolean updating;
@@ -91,6 +93,18 @@ final class ChatPanel extends LinearLayout {
             bar.addView(icon("⌕", "Поиск по чатам", this::search), new LayoutParams(dp(48), dp(56)));
         }
         addView(bar, new LayoutParams(-1, dp(56)));
+        if (!thread) {
+            LinearLayout tabs = new LinearLayout(context);
+            tabs.setGravity(Gravity.CENTER_VERTICAL);
+            tabs.setPadding(dp(8), 0, dp(8), 0);
+            filterLabel = text(13, BLUE);
+            filterLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            tabs.addView(filterLabel, new LayoutParams(0, dp(38), 1));
+            Button change = button("Фильтр", this::chooseFilter);
+            change.setTextColor(BLUE);
+            tabs.addView(change, new LayoutParams(-2, dp(38)));
+            addView(tabs, new LayoutParams(-1, dp(38)));
+        }
         more = button(thread ? "Загрузить предыдущие сообщения" : "Загрузить ещё чаты", actions::more);
 
         notice = text(14, 0xffa32121);
@@ -187,7 +201,7 @@ final class ChatPanel extends LinearLayout {
         profile.setBackgroundColor(BLUE);
         TextView name = text(20, 0xffffffff);
         name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.setText("LinkiGram Lite");
+        name.setText("LinkiGram Legacy Lite");
         profile.addView(name);
         TextView hint = text(13, 0xffd4ecff);
         hint.setText(status.getText());
@@ -197,7 +211,7 @@ final class ChatPanel extends LinearLayout {
         drawerItem(items, "Поиск по чатам", () -> { drawer.dismiss(); search(); });
         drawerItem(items, "О приложении", () -> {
             drawer.dismiss();
-            new AlertDialog.Builder(getContext()).setTitle("LinkiGram Lite")
+            new AlertDialog.Builder(getContext()).setTitle("LinkiGram Legacy Lite")
                     .setMessage(status.getText()).setPositiveButton("Закрыть", null).show();
         });
         drawer.setContentView(items);
@@ -219,6 +233,18 @@ final class ChatPanel extends LinearLayout {
         items.addView(entry, new LayoutParams(-1, dp(50)));
     }
 
+    private void chooseFilter() {
+        final String[] labels = {"Все чаты", "Непрочитанные", "Группы", "Закреплённые"};
+        new AlertDialog.Builder(getContext()).setTitle("Показывать").setSingleChoiceItems(labels, filter,
+                (dialog, which) -> { filter = which; dialog.dismiss(); updateFilterLabel(); showRows(); })
+                .show();
+    }
+
+    private void updateFilterLabel() {
+        if (filterLabel == null) return;
+        filterLabel.setText(new String[]{"Все чаты", "Непрочитанные", "Группы", "Закреплённые"}[filter]);
+    }
+
     private void search() {
         EditText field = new EditText(getContext());
         field.setSingleLine(true);
@@ -233,12 +259,13 @@ final class ChatPanel extends LinearLayout {
 
     private void setQuery(String value) {
         query = value;
-        title.setText(query.isEmpty() ? "LinkiGram Lite" : "Поиск: " + query);
+        title.setText(query.isEmpty() ? "LinkiGram Legacy Lite" : "Поиск: " + query);
         showRows();
         list.setSelection(0);
     }
 
     void offlineCheck(boolean passed) {
+        updateFilterLabel();
         status.setText(passed ? "Демо · без сети · AES ✓" : "Демо · без сети · сбой AES");
     }
 
@@ -265,7 +292,7 @@ final class ChatPanel extends LinearLayout {
     }
 
     void update(String draft, boolean sending, boolean hasMoreChats, int error) {
-        title.setText(thread ? store.current().title() : query.isEmpty() ? "LinkiGram Lite" : "Поиск: " + query);
+        title.setText(thread ? store.current().title() : query.isEmpty() ? "LinkiGram Legacy Lite" : "Поиск: " + query);
         notice.setVisibility(error == 0 ? GONE : VISIBLE);
         notice.setText(error == -3 ? "Не получилось выполнить действие. Попробуй ещё раз."
                 : error == 429 ? "Слишком много попыток. Попробуй позже."
@@ -311,12 +338,15 @@ final class ChatPanel extends LinearLayout {
 
     private List<Chat> matchingChats() {
         List<Chat> chats = store.chats();
-        if (query.isEmpty()) return chats;
+        if (query.isEmpty() && filter == 0) return chats;
         String needle = query.toLowerCase(Locale.ROOT);
         List<Chat> matches = new ArrayList<>();
         for (Chat chat : chats) {
-            if (chat.title().toLowerCase(Locale.ROOT).contains(needle)
-                    || chat.preview().toLowerCase(Locale.ROOT).contains(needle)) matches.add(chat);
+            boolean textMatch = query.isEmpty() || chat.title().toLowerCase(Locale.ROOT).contains(needle)
+                    || chat.preview().toLowerCase(Locale.ROOT).contains(needle);
+            boolean filterMatch = filter == 0 || filter == 1 && chat.unread() > 0
+                    || filter == 2 && chat.group() || filter == 3 && chat.pinned();
+            if (textMatch && filterMatch) matches.add(chat);
         }
         return matches;
     }
@@ -401,7 +431,8 @@ final class ChatPanel extends LinearLayout {
                 ((TextView) heading.getChildAt(0)).setText(c.title());
                 String stamp = timestamp(c.date(), false);
                 ((TextView) heading.getChildAt(1)).setText(c.pinned() ? (stamp.isEmpty() ? "◆" : "◆  " + stamp) : stamp);
-                ((TextView) detail.getChildAt(0)).setText((c.outgoing() ? "Ты: " : "") + c.preview());
+                String preview = c.draft().isEmpty() ? c.preview() : "Черновик: " + c.draft();
+                ((TextView) detail.getChildAt(0)).setText((c.draft().isEmpty() && c.outgoing() ? "Ты: " : "") + preview);
                 TextView badge = (TextView) detail.getChildAt(1);
                 badge.setVisibility(c.unread() > 0 ? VISIBLE : GONE);
                 badge.setText(c.unread() > 999 ? "999+" : Integer.toString(c.unread()));
