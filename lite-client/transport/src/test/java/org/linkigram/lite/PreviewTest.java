@@ -6,6 +6,7 @@ public final class PreviewTest {
     public static void runTests() {
         PreviewData data = new PreviewData();
         check(data.hasMoreChats() && data.store.chats().size() == 8);
+        check(data.store.chats().get(0).pinned() && data.store.chats().get(2).group());
         data.more();
         check(!data.hasMoreChats() && data.store.chats().size() == 12);
         data.open(2);
@@ -23,7 +24,7 @@ public final class PreviewTest {
         data.open(0);
         check(data.store.chats().get(0).id == 2 && data.store.chats().get(0).preview().equals("Привет 👋"));
         data.open(2);
-        check(data.store.messages().get(1).text().equals("Привет 👋"));
+        check(data.store.copyableMessageText(data.store.messages().get(1).id).equals("Привет 👋"));
         check(new PreviewData().store.chats().get(0).id == 1);
         System.out.println("PASS: preview navigation, independent drafts, local messages and reset");
     }

@@ -17,7 +17,7 @@ public final class ChatStore {
         private String title = "", preview = "";
         private int unread;
         private int date;
-        private boolean pinned, outgoing, group;
+        private boolean pinned, outgoing, group, protectedContent;
         private String draft = "";
 
         Chat(long id) { this.id = id; }
@@ -57,12 +57,14 @@ public final class ChatStore {
         public final int date;
         public final String status;
         private String text;
+        private final boolean canBeSaved;
         public String text() { return text; }
 
         Message(JSONObject m, boolean failed) {
             id = m.optLong("id");
             outgoing = m.optBoolean("is_outgoing");
             date = m.optInt("date");
+            canBeSaved = m.optBoolean("can_be_saved");
             text = body(m.optJSONObject("content"));
             JSONObject sending = m.optJSONObject("sending_state");
             if (failed || (sending != null && "messageSendingStateFailed".equals(sending.opt("@type")))) {
@@ -93,6 +95,12 @@ public final class ChatStore {
     private boolean exhausted;
 
     public Chat current() { return chats.get(selected); }
+    public String copyableMessageText(long id) {
+        Chat chat = current();
+        Message message = messages.get(id);
+        return chat != null && !chat.protectedContent && message != null && message.canBeSaved
+                ? message.text() : "";
+    }
     public boolean exhausted() { return exhausted; }
     public boolean loading() { return loading; }
     public long beginPage() {
@@ -171,6 +179,7 @@ public final class ChatStore {
                             && !chatType.optBoolean("is_channel"));
                 }
                 row.unread = c.optInt("unread_count");
+                row.protectedContent = c.optBoolean("has_protected_content");
                 JSONObject initialDraft = c.optJSONObject("draft_message");
                 JSONObject initialText = initialDraft == null ? null : initialDraft.optJSONObject("input_message_text");
                 JSONObject initialFormatted = initialText == null ? null : initialText.optJSONObject("text");
@@ -181,6 +190,9 @@ public final class ChatStore {
                 break;
             case "updateChatTitle":
                 if (chat != null) chat.title = event.optString("title", "");
+                break;
+            case "updateChatHasProtectedContent":
+                if (chat != null) chat.protectedContent = event.optBoolean("has_protected_content");
                 break;
             case "updateChatReadInbox":
                 if (chat != null) chat.unread = event.optInt("unread_count");

@@ -48,6 +48,7 @@ final class PreviewData {
     }
     private JSONObject message(long chat, long id, String text, boolean outgoing) throws JSONException {
         return type("message").put("id", id).put("chat_id", chat).put("is_outgoing", outgoing)
+                .put("can_be_saved", true)
                 .put("date", id > 11 ? System.currentTimeMillis() / 1000
                         : now - (chat - 1) * 7300 - (11 - id) * 90)
                 .put("content", type("messageText").put("text", type("formattedText").put("text", text)));
@@ -64,7 +65,9 @@ final class PreviewData {
                 while (shown < end) {
                     int id = shown + 1;
                     notes.put((long) id, new ArrayList<>());
+                    boolean group = id > 1 && (id & 1) != 0;
                     store.apply(type("chat").put("id", id).put("title", CHATS[shown][0])
+                            .put("type", type(group ? "chatTypeBasicGroup" : "chatTypePrivate"))
                             .put("unread_count", id == 2 ? 2 : id == 5 ? 1 : 0)
                             .put("positions", position(100 - id))
                             .put("last_message", message(id, 11, CHATS[shown][1], id == 1)));

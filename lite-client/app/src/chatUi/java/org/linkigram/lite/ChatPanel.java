@@ -2,9 +2,14 @@ package org.linkigram.lite;
 
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
@@ -14,9 +19,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
@@ -36,6 +43,7 @@ final class ChatPanel extends LinearLayout {
     private static final int INK = 0xff222222, MUTED = 0xff758493;
     private static final int[] AVATAR_COLORS = {0xff5b9bd5, 0xff9b79c8, 0xff56aa88,
             0xffdb8972, 0xff6a95ba, 0xff68a8a4};
+    private static final String[] FILTERS = {"Все чаты", "Непрочитанные", "Группы", "Закреплённые"};
     interface Actions {
         void open(long id);
         void more();
@@ -55,8 +63,13 @@ final class ChatPanel extends LinearLayout {
     private final SimpleDateFormat dateKey = new SimpleDateFormat("yyyyDDD", Locale.US);
     private String today;
     private String query = "";
-    private int filter = 0; // 0 all, 1 unread, 2 groups, 3 pinned
-    private TextView filterLabel;
+    private int filter;
+    private final Button[] filterTabs = new Button[FILTERS.length];
+    private final View[] filterLines = new View[FILTERS.length];
+    private LinearLayout searchBar, composer;
+    private EditText searchField;
+    private String messageQuery = "";
+    private boolean searchingMessages;
     private Button send;
     private EditText input;
     private boolean updating;
@@ -72,7 +85,8 @@ final class ChatPanel extends LinearLayout {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(BLUE);
         if (thread) {
-            bar.addView(icon("‹", "К чатам", () -> actions.open(0)), new LayoutParams(dp(48), dp(56)));
+            bar.addView(icon("‹", "К чатам", () -> { if (!closeMessageSearch()) actions.open(0); }),
+                    new LayoutParams(dp(48), dp(56)));
             TextView avatar = avatar(16);
             bindAvatar(avatar, store.current());
             bar.addView(avatar, new LayoutParams(dp(38), dp(38)));
@@ -91,19 +105,39 @@ final class ChatPanel extends LinearLayout {
         bar.addView(labels, new LayoutParams(0, -2, 1));
         if (!thread) {
             bar.addView(icon("⌕", "Поиск по чатам", this::search), new LayoutParams(dp(48), dp(56)));
+        } else {
+            bar.addView(icon("⌕", "Поиск по сообщениям", this::openMessageSearch),
+                    new LayoutParams(dp(48), dp(56)));
         }
         addView(bar, new LayoutParams(-1, dp(56)));
-        if (!thread) {
-            LinearLayout tabs = new LinearLayout(context);
-            tabs.setGravity(Gravity.CENTER_VERTICAL);
-            tabs.setPadding(dp(8), 0, dp(8), 0);
-            filterLabel = text(13, BLUE);
-            filterLabel.setTypeface(Typeface.DEFAULT_BOLD);
-            tabs.addView(filterLabel, new LayoutParams(0, dp(38), 1));
-            Button change = button("Фильтр", this::chooseFilter);
-            change.setTextColor(BLUE);
-            tabs.addView(change, new LayoutParams(-2, dp(38)));
-            addView(tabs, new LayoutParams(-1, dp(38)));
+        if (thread) {
+            searchBar = new LinearLayout(context);
+            searchBar.setGravity(Gravity.CENTER_VERTICAL);
+            searchBar.setPaddingRelative(dp(12), 0, 0, 0);
+            searchField = new EditText(context);
+            searchField.setSingleLine(true);
+            searchField.setHint("Поиск по загруженной истории");
+            searchField.setTextSize(16);
+            searchField.setSaveEnabled(false);
+            searchField.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) {
+                    messageQuery = s.toString().trim();
+                    if (searchingMessages) {
+                        showRows();
+                        list.setSelection(0);
+                    }
+                }
+            });
+            searchBar.addView(searchField, new LayoutParams(0, dp(48), 1));
+            Button close = button("×", this::closeMessageSearch);
+            close.setContentDescription("Закрыть поиск");
+            searchBar.addView(close, new LayoutParams(dp(48), dp(48)));
+            searchBar.setVisibility(GONE);
+            addView(searchBar, new LayoutParams(-1, dp(48)));
+        } else {
+            addFilterTabs();
         }
         more = button(thread ? "Загрузить предыдущие сообщения" : "Загрузить ещё чаты", actions::more);
 
@@ -133,7 +167,15 @@ final class ChatPanel extends LinearLayout {
             return;
         }
         list.setStackFromBottom(true);
-        LinearLayout composer = new LinearLayout(context);
+        list.setOnItemLongClickListener((parent, view, index, id) -> {
+            Object item = parent.getItemAtPosition(index);
+            if (!(item instanceof Message)) return false;
+            long messageId = ((Message) item).id;
+            if (store.copyableMessageText(messageId).isEmpty()) return false;
+            showMessageActions(store.current().id, messageId);
+            return true;
+        });
+        composer = new LinearLayout(context);
         composer.setBackgroundColor(0xffffffff);
         composer.setGravity(Gravity.CENTER_VERTICAL);
         composer.setPadding(dp(16), 0, dp(4), 0);
@@ -207,7 +249,11 @@ final class ChatPanel extends LinearLayout {
         hint.setText(status.getText());
         profile.addView(hint);
         items.addView(profile, new LayoutParams(-1, dp(112)));
-        drawerItem(items, "Все чаты", () -> { drawer.dismiss(); setQuery(""); });
+        drawerItem(items, "Все чаты", () -> {
+            drawer.dismiss();
+            selectFilter(0);
+            setQuery("");
+        });
         drawerItem(items, "Поиск по чатам", () -> { drawer.dismiss(); search(); });
         drawerItem(items, "О приложении", () -> {
             drawer.dismiss();
@@ -233,16 +279,86 @@ final class ChatPanel extends LinearLayout {
         items.addView(entry, new LayoutParams(-1, dp(50)));
     }
 
-    private void chooseFilter() {
-        final String[] labels = {"Все чаты", "Непрочитанные", "Группы", "Закреплённые"};
-        new AlertDialog.Builder(getContext()).setTitle("Показывать").setSingleChoiceItems(labels, filter,
-                (dialog, which) -> { filter = which; dialog.dismiss(); updateFilterLabel(); showRows(); })
-                .show();
+    private void addFilterTabs() {
+        HorizontalScrollView filterStrip = new HorizontalScrollView(getContext());
+        filterStrip.setFillViewport(true);
+        filterStrip.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabs = new LinearLayout(getContext());
+        for (int i = 0; i < FILTERS.length; i++) {
+            final int index = i;
+            LinearLayout item = new LinearLayout(getContext());
+            item.setOrientation(VERTICAL);
+            Button tab = button(FILTERS[i], () -> selectFilter(index));
+            tab.setSingleLine(true);
+            tab.setMinWidth(dp(76));
+            tab.setPaddingRelative(dp(12), 0, dp(12), 0);
+            tab.setBackground(new RippleDrawable(ColorStateList.valueOf(0x22338abd), null,
+                    shape(0xffffffff, 0)));
+            filterTabs[i] = tab;
+            item.addView(tab, new LayoutParams(-1, dp(46)));
+            filterLines[i] = new View(getContext());
+            item.addView(filterLines[i], new LayoutParams(-1, dp(2)));
+            tabs.addView(item, new LayoutParams(-2, -1, 1));
+        }
+        filterStrip.addView(tabs);
+        addView(filterStrip, new LayoutParams(-1, dp(48)));
+        styleFilterTabs();
     }
 
-    private void updateFilterLabel() {
-        if (filterLabel == null) return;
-        filterLabel.setText(new String[]{"Все чаты", "Непрочитанные", "Группы", "Закреплённые"}[filter]);
+    private void styleFilterTabs() {
+        for (int i = 0; i < FILTERS.length; i++) {
+            boolean selected = filter == i;
+            filterTabs[i].setSelected(selected);
+            filterTabs[i].setTextColor(selected ? ACCENT : MUTED);
+            filterLines[i].setBackgroundColor(selected ? ACCENT : 0xffe6ebef);
+        }
+    }
+
+    private void selectFilter(int index) {
+        filter = index;
+        styleFilterTabs();
+        showRows();
+        list.setSelection(0);
+        filterTabs[index].requestRectangleOnScreen(
+                new Rect(0, 0, filterTabs[index].getWidth(), filterTabs[index].getHeight()));
+    }
+
+    private void openMessageSearch() {
+        searchingMessages = true;
+        list.setStackFromBottom(false);
+        composer.setVisibility(GONE);
+        searchBar.setVisibility(VISIBLE);
+        searchField.requestFocus();
+        InputMethodManager keyboard = (InputMethodManager) getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    boolean closeMessageSearch() {
+        if (!searchingMessages) return false;
+        searchingMessages = false;
+        list.setStackFromBottom(true);
+        InputMethodManager keyboard = (InputMethodManager) getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
+        searchField.setText("");
+        searchBar.setVisibility(GONE);
+        composer.setVisibility(VISIBLE);
+        showRows();
+        if (!rows.isEmpty()) list.setSelection(rows.getCount()); // Includes the history header.
+        return true;
+    }
+
+    private void showMessageActions(long chatId, long messageId) {
+        new AlertDialog.Builder(getContext())
+                .setItems(new String[]{"Копировать текст"}, (dialog, which) -> {
+                    if (store.current() == null || store.current().id != chatId) return;
+                    String text = store.copyableMessageText(messageId);
+                    if (text.isEmpty()) return;
+                    ClipboardManager clipboard = (ClipboardManager) getContext()
+                            .getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Сообщение", text));
+                }).show();
     }
 
     private void search() {
@@ -265,7 +381,6 @@ final class ChatPanel extends LinearLayout {
     }
 
     void offlineCheck(boolean passed) {
-        updateFilterLabel();
         status.setText(passed ? "Демо · без сети · AES ✓" : "Демо · без сети · сбой AES");
     }
 
@@ -319,14 +434,17 @@ final class ChatPanel extends LinearLayout {
         boolean bottom = rows.isEmpty() || list.getLastVisiblePosition() >= rows.getCount() - 1 + header;
         long anchor = first >= 0 && first < rows.getCount() ? rows.getItemId(first) : 0;
         long previousOldest = rows.isEmpty() ? 0 : rows.getItemId(0);
-        rows.data = thread ? store.messages() : matchingChats();
+        rows.data = thread ? matchingMessages() : matchingChats();
         today = dateKey.format(new Date());
         rows.notifyDataSetChanged();
         empty.setVisibility(rows.isEmpty() ? VISIBLE : GONE);
-        empty.setText(store.loading() ? "Загружаем историю…" : thread ? "Нет сообщений"
-                : query.isEmpty() ? "Пока нет чатов" : "В загруженных чатах ничего не найдено");
+        if (store.loading()) empty.setText("Загружаем историю…");
+        else if (thread) empty.setText(messageQuery.isEmpty() ? "Нет сообщений"
+                : "В загруженной истории ничего не найдено");
+        else if (!query.isEmpty()) empty.setText("В загруженных чатах ничего не найдено");
+        else empty.setText(filter == 0 ? "Пока нет чатов" : "В этой вкладке пока нет чатов");
         if (rows.isEmpty()) return;
-        if (thread && bottom && (previousOldest == 0 || previousOldest == rows.getItemId(0))) {
+        if (thread && !searchingMessages && bottom && (previousOldest == 0 || previousOldest == rows.getItemId(0))) {
             list.setSelection(rows.getCount() - 1 + header);
         } else if (thread || first > 0) {
             for (int i = 0; i < rows.getCount(); i++) if (rows.getItemId(i) == anchor) {
@@ -336,6 +454,17 @@ final class ChatPanel extends LinearLayout {
         }
     }
 
+    private List<Message> matchingMessages() {
+        List<Message> messages = store.messages();
+        if (messageQuery.isEmpty()) return messages;
+        String needle = messageQuery.toLowerCase(Locale.ROOT);
+        List<Message> matches = new ArrayList<>();
+        for (Message message : messages) {
+            if (message.text().toLowerCase(Locale.ROOT).contains(needle)) matches.add(message);
+        }
+        return matches;
+    }
+
     private List<Chat> matchingChats() {
         List<Chat> chats = store.chats();
         if (query.isEmpty() && filter == 0) return chats;
@@ -343,7 +472,8 @@ final class ChatPanel extends LinearLayout {
         List<Chat> matches = new ArrayList<>();
         for (Chat chat : chats) {
             boolean textMatch = query.isEmpty() || chat.title().toLowerCase(Locale.ROOT).contains(needle)
-                    || chat.preview().toLowerCase(Locale.ROOT).contains(needle);
+                    || chat.preview().toLowerCase(Locale.ROOT).contains(needle)
+                    || chat.draft().toLowerCase(Locale.ROOT).contains(needle);
             boolean filterMatch = filter == 0 || filter == 1 && chat.unread() > 0
                     || filter == 2 && chat.group() || filter == 3 && chat.pinned();
             if (textMatch && filterMatch) matches.add(chat);

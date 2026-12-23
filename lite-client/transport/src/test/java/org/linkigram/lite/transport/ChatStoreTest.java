@@ -88,6 +88,13 @@ final class ChatStoreTest {
         s.apply(type("updateMessageContent").put("chat_id", a).put("message_id", 42).put("new_content", text("правка")));
         s.apply(history);
         check(s.messages().size() == 2 && s.oldest() == 42 && "правка".equals(s.messages().get(0).text()));
+        check(s.copyableMessageText(42).isEmpty());
+        s.apply(message(a, 50).put("can_be_saved", true));
+        check(s.copyableMessageText(50).equals("text 50"));
+        s.apply(type("updateChatHasProtectedContent").put("chat_id", a).put("has_protected_content", true));
+        check(s.copyableMessageText(50).isEmpty());
+        s.apply(type("updateChatHasProtectedContent").put("chat_id", a).put("has_protected_content", false));
+        check(s.copyableMessageText(50).equals("text 50") && s.copyableMessageText(999).isEmpty());
         s.apply(message(a, 51).put("sending_state", type("messageSendingStatePending")));
         s.apply(type("updateMessageSendSucceeded").put("old_message_id", 51).put("message", message(b, 52)));
         check(s.messages().size() == 3 && s.messages().get(2).id == 51);
