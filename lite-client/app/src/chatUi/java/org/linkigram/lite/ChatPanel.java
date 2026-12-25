@@ -13,8 +13,11 @@ import android.graphics.drawable.RippleDrawable;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -92,6 +95,7 @@ final class ChatPanel extends LinearLayout {
         LinearLayout bar = new LinearLayout(context);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(BLUE);
+        bar.setElevation(dp(2));
         if (thread) {
             bar.addView(icon("‹", "К чатам", () -> { if (!closeMessageSearch()) actions.open(0); }),
                     new LayoutParams(dp(48), dp(56)));
@@ -234,6 +238,7 @@ final class ChatPanel extends LinearLayout {
         });
         composer = new LinearLayout(context);
         composer.setBackgroundColor(0xffffffff);
+        composer.setElevation(dp(3));
         composer.setGravity(Gravity.CENTER_VERTICAL);
         composer.setPadding(dp(16), 0, dp(4), 0);
         input = new EditText(context);
@@ -580,6 +585,32 @@ final class ChatPanel extends LinearLayout {
         return (timeOnly || dateKey.format(value).equals(today) ? clock : day).format(value);
     }
 
+    private CharSequence highlight(String value, String needle) {
+        if (needle == null || needle.isEmpty()) return value;
+        String lower = value.toLowerCase(Locale.ROOT);
+        String query = needle.toLowerCase(Locale.ROOT);
+        if (query.isEmpty()) return value;
+        int start = lower.indexOf(query);
+        if (start < 0) return value;
+        SpannableString result = new SpannableString(value);
+        while (start >= 0) {
+            result.setSpan(new BackgroundColorSpan(0xffffe58a), start, start + query.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            start = lower.indexOf(query, start + query.length());
+        }
+        return result;
+    }
+
+    private GradientDrawable bubbleShape(int color, boolean outgoing) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        float r = dp(10), tail = dp(4);
+        background.setCornerRadii(outgoing
+                ? new float[]{r, r, r, r, tail, tail, r, r}
+                : new float[]{r, r, r, r, r, r, tail, tail});
+        return background;
+    }
+
     private GradientDrawable shape(int color, int radius) {
         GradientDrawable background = new GradientDrawable();
         background.setColor(color);
@@ -645,18 +676,23 @@ final class ChatPanel extends LinearLayout {
             }
             if (thread) {
                 Message m = (Message) getItem(i);
-                TextView date = (TextView) row.getChildAt(0);
-                boolean showDate = i == 0 || !dateKey.format(new Date(((Message) getItem(i - 1)).date * 1000L))
+                Message previous = i > 0 ? (Message) getItem(i - 1) : null;
+                boolean showDate = previous == null
+                        || !dateKey.format(new Date(previous.date * 1000L))
                         .equals(dateKey.format(new Date(m.date * 1000L)));
+                boolean grouped = previous != null && !showDate && previous.outgoing == m.outgoing
+                        && m.date - previous.date < 300;
+                TextView date = (TextView) row.getChildAt(0);
                 date.setVisibility(showDate ? VISIBLE : GONE);
                 if (showDate) date.setText(separator(m.date));
                 LinearLayout bubbleRow = (LinearLayout) row.getChildAt(1);
                 LinearLayout bubble = (LinearLayout) bubbleRow.getChildAt(0);
                 bubbleRow.setGravity(m.outgoing ? Gravity.END : Gravity.START);
-                bubbleRow.setPaddingRelative(dp(m.outgoing ? 46 : 10), 0, dp(m.outgoing ? 10 : 46), 0);
-                bubble.setBackground(shape(m.outgoing ? 0xffefffde : 0xffffffff, 10));
+                bubbleRow.setPaddingRelative(dp(m.outgoing ? 46 : 10), dp(grouped ? 2 : 8),
+                        dp(m.outgoing ? 10 : 46), 0);
+                bubble.setBackground(bubbleShape(m.outgoing ? 0xffefffde : 0xffffffff, m.outgoing));
                 bubble.setPadding(dp(10), dp(6), dp(10), dp(4));
-                ((TextView) bubble.getChildAt(0)).setText(m.text());
+                ((TextView) bubble.getChildAt(0)).setText(highlight(m.text(), messageQuery));
                 TextView info = (TextView) bubble.getChildAt(1);
                 String meta = timestamp(m.date, true);
                 if (!m.status.isEmpty()) meta += (meta.isEmpty() ? "" : "  ") + m.status;
@@ -669,14 +705,14 @@ final class ChatPanel extends LinearLayout {
                 LinearLayout summary = (LinearLayout) row.getChildAt(1);
                 LinearLayout heading = (LinearLayout) summary.getChildAt(0);
                 LinearLayout detail = (LinearLayout) summary.getChildAt(1);
-                ((TextView) heading.getChildAt(0)).setText(c.title());
+                ((TextView) heading.getChildAt(0)).setText(highlight(c.title(), query));
                 String stamp = timestamp(c.date(), false);
                 ((TextView) heading.getChildAt(1)).setText(c.pinned() ? (stamp.isEmpty() ? "◆" : "◆  " + stamp) : stamp);
                 boolean hasDraft = !c.draft().isEmpty();
                 String preview = hasDraft ? "Черновик: " + c.draft() : c.preview();
                 TextView previewView = (TextView) detail.getChildAt(0);
                 previewView.setTextColor(hasDraft ? 0xffc0392b : MUTED);
-                previewView.setText((!hasDraft && c.outgoing() ? "Ты: " : "") + preview);
+                previewView.setText(highlight((!hasDraft && c.outgoing() ? "Ты: " : "") + preview, query));
                 TextView badge = (TextView) detail.getChildAt(1);
                 badge.setVisibility(c.unread() > 0 ? VISIBLE : GONE);
                 badge.setText(c.unread() > 999 ? "999+" : Integer.toString(c.unread()));
