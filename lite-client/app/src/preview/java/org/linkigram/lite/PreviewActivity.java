@@ -38,6 +38,7 @@ public final class PreviewActivity extends Activity implements ChatPanel.Actions
     private void refresh() { panel.update(data.draft(), false, data.hasMoreChats()); }
     @Override public Object onRetainNonConfigurationInstance() { return data; }
     @Override public void onBackPressed() {
+        if (panel != null && panel.closeListSearch()) return;
         if (panel != null && panel.closeMessageSearch()) return;
         if (data.selected != 0) open(0);
         else finish();

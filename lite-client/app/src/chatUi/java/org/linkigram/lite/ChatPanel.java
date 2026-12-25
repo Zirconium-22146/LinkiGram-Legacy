@@ -71,8 +71,10 @@ final class ChatPanel extends LinearLayout {
     private int filter;
     private final Button[] filterTabs = new Button[FILTERS.length];
     private final View[] filterLines = new View[FILTERS.length];
-    private LinearLayout searchBar, composer;
-    private EditText searchField;
+    private LinearLayout searchBar, listSearchBar, composer;
+    private EditText searchField, listSearchField;
+    private HorizontalScrollView filterStrip;
+    private boolean listSearching;
     private String messageQuery = "";
     private boolean searchingMessages;
     private Button send, jump;
@@ -110,7 +112,7 @@ final class ChatPanel extends LinearLayout {
         labels.addView(status);
         bar.addView(labels, new LayoutParams(0, -2, 1));
         if (!thread) {
-            bar.addView(icon("⌕", "Поиск по чатам", this::search), new LayoutParams(dp(48), dp(56)));
+            bar.addView(icon("⌕", "Поиск по чатам", this::openListSearch), new LayoutParams(dp(48), dp(56)));
         } else {
             bar.addView(icon("⌕", "Поиск по сообщениям", this::openMessageSearch),
                     new LayoutParams(dp(48), dp(56)));
@@ -143,6 +145,31 @@ final class ChatPanel extends LinearLayout {
             searchBar.setVisibility(GONE);
             addView(searchBar, new LayoutParams(-1, dp(48)));
         } else {
+            listSearchBar = new LinearLayout(context);
+            listSearchBar.setGravity(Gravity.CENTER_VERTICAL);
+            listSearchBar.setPaddingRelative(dp(12), 0, 0, 0);
+            listSearchField = new EditText(context);
+            listSearchField.setSingleLine(true);
+            listSearchField.setHint("Поиск по чатам");
+            listSearchField.setTextSize(16);
+            listSearchField.setSaveEnabled(false);
+            listSearchField.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(Editable s) {
+                    if (!listSearching) return;
+                    query = s.toString().trim();
+                    updateTitle();
+                    showRows();
+                    list.setSelection(0);
+                }
+            });
+            listSearchBar.addView(listSearchField, new LayoutParams(0, dp(48), 1));
+            Button close = button("×", this::closeListSearch);
+            close.setContentDescription("Закрыть поиск");
+            listSearchBar.addView(close, new LayoutParams(dp(48), dp(48)));
+            listSearchBar.setVisibility(GONE);
+            addView(listSearchBar, new LayoutParams(-1, dp(48)));
             addFilterTabs();
         }
         more = button(thread ? "Загрузить предыдущие сообщения" : "Загрузить ещё чаты", actions::more);
@@ -299,10 +326,10 @@ final class ChatPanel extends LinearLayout {
         items.addView(profile, new LayoutParams(-1, dp(112)));
         drawerItem(items, "Все чаты", () -> {
             drawer.dismiss();
+            closeListSearch();
             selectFilter(0);
-            setQuery("");
         });
-        drawerItem(items, "Поиск по чатам", () -> { drawer.dismiss(); search(); });
+        drawerItem(items, "Поиск по чатам", () -> { drawer.dismiss(); openListSearch(); });
         drawerItem(items, "О приложении", () -> {
             drawer.dismiss();
             new AlertDialog.Builder(getContext()).setTitle("LinkiGram Legacy Lite")
@@ -328,7 +355,7 @@ final class ChatPanel extends LinearLayout {
     }
 
     private void addFilterTabs() {
-        HorizontalScrollView filterStrip = new HorizontalScrollView(getContext());
+        filterStrip = new HorizontalScrollView(getContext());
         filterStrip.setFillViewport(true);
         filterStrip.setHorizontalScrollBarEnabled(false);
         LinearLayout tabs = new LinearLayout(getContext());
@@ -410,23 +437,31 @@ final class ChatPanel extends LinearLayout {
                 }).show();
     }
 
-    private void search() {
-        EditText field = new EditText(getContext());
-        field.setSingleLine(true);
-        field.setHint("Название чата или текст превью");
-        field.setText(query);
-        field.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(getContext()).setTitle("Поиск по загруженным чатам").setView(field)
-                .setPositiveButton("Найти", (dialog, which) -> setQuery(field.getText().toString().trim()))
-                .setNeutralButton("Сбросить", (dialog, which) -> setQuery(""))
-                .setNegativeButton("Отмена", null).show();
+    private void openListSearch() {
+        if (listSearching) return;
+        listSearching = true;
+        filterStrip.setVisibility(GONE);
+        listSearchBar.setVisibility(VISIBLE);
+        listSearchField.requestFocus();
+        InputMethodManager keyboard = (InputMethodManager) getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.showSoftInput(listSearchField, InputMethodManager.SHOW_IMPLICIT);
     }
 
-    private void setQuery(String value) {
-        query = value;
-        title.setText(query.isEmpty() ? "LinkiGram Legacy Lite" : "Поиск: " + query);
+    boolean closeListSearch() {
+        if (!listSearching) return false;
+        listSearching = false;
+        InputMethodManager keyboard = (InputMethodManager) getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(listSearchField.getWindowToken(), 0);
+        listSearchField.setText("");
+        listSearchBar.setVisibility(GONE);
+        filterStrip.setVisibility(VISIBLE);
+        query = "";
+        updateTitle();
         showRows();
-        list.setSelection(0);
+        if (!rows.isEmpty()) list.setSelection(0);
+        return true;
     }
 
     void offlineCheck(boolean passed) {
@@ -637,8 +672,11 @@ final class ChatPanel extends LinearLayout {
                 ((TextView) heading.getChildAt(0)).setText(c.title());
                 String stamp = timestamp(c.date(), false);
                 ((TextView) heading.getChildAt(1)).setText(c.pinned() ? (stamp.isEmpty() ? "◆" : "◆  " + stamp) : stamp);
-                String preview = c.draft().isEmpty() ? c.preview() : "Черновик: " + c.draft();
-                ((TextView) detail.getChildAt(0)).setText((c.draft().isEmpty() && c.outgoing() ? "Ты: " : "") + preview);
+                boolean hasDraft = !c.draft().isEmpty();
+                String preview = hasDraft ? "Черновик: " + c.draft() : c.preview();
+                TextView previewView = (TextView) detail.getChildAt(0);
+                previewView.setTextColor(hasDraft ? 0xffc0392b : MUTED);
+                previewView.setText((!hasDraft && c.outgoing() ? "Ты: " : "") + preview);
                 TextView badge = (TextView) detail.getChildAt(1);
                 badge.setVisibility(c.unread() > 0 ? VISIBLE : GONE);
                 badge.setText(c.unread() > 999 ? "999+" : Integer.toString(c.unread()));

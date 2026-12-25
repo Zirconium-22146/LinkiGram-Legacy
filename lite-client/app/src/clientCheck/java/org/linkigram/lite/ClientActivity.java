@@ -47,6 +47,7 @@ public final class ClientActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (panel != null && panel.closeListSearch()) return;
         if (panel != null && panel.closeMessageSearch()) return;
         if (chatId != 0) model.open(0);
         else super.onBackPressed();
