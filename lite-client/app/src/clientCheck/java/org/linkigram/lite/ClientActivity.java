@@ -2,13 +2,16 @@ package org.linkigram.lite;
 
 import android.app.Activity;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import org.linkigram.lite.transport.ChatStore.Chat;
@@ -16,6 +19,8 @@ import org.linkigram.lite.transport.LiteSession.Step;
 
 /** API 21 Views. Keep the composer and list attached while incremental updates arrive. */
 public final class ClientActivity extends Activity {
+    private static final int BLUE = 0xff527da3, ACCENT = 0xff338abd;
+    private static final int INK = 0xff222222, MUTED = 0xff758493;
     private ClientController model;
     private Step screen;
     private long chatId;
@@ -57,29 +62,29 @@ public final class ClientActivity extends Activity {
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 
-    private LinearLayout column() {
-        LinearLayout result = new LinearLayout(this);
-        result.setOrientation(LinearLayout.VERTICAL);
-        result.setPadding(dp(16), dp(12), dp(16), dp(12));
-        return result;
-    }
-
-    private TextView label(LinearLayout parent, String text, int size) {
+    private TextView label(LinearLayout parent, String text, int size, int color) {
         TextView view = new TextView(this);
         view.setTextSize(size);
-        view.setTextColor(0xff182d3d);
+        view.setTextColor(color);
         view.setText(text);
-        view.setPadding(0, dp(4), 0, dp(4));
+        view.setPadding(0, dp(6), 0, dp(6));
         parent.addView(view);
         return view;
     }
 
-    private Button button(LinearLayout parent, String text, Runnable click) {
+    private Button primary(LinearLayout parent, String text, Runnable click) {
         Button button = new Button(this);
         button.setAllCaps(false);
         button.setText(text);
+        button.setTextSize(16);
+        button.setTextColor(0xffffffff);
+        button.setTypeface(Typeface.DEFAULT_BOLD);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(ACCENT);
+        background.setCornerRadius(dp(6));
+        button.setBackground(background);
         button.setOnClickListener(v -> click.run());
-        parent.addView(button);
+        parent.addView(button, new LinearLayout.LayoutParams(-1, dp(48)));
         return button;
     }
 
@@ -88,57 +93,122 @@ public final class ClientActivity extends Activity {
         field.setSaveEnabled(false);
         field.setHint(hint);
         field.setInputType(type);
+        field.setTextSize(17);
+        field.setSingleLine(true);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xfff1f5f8);
+        background.setCornerRadius(dp(6));
+        field.setBackground(background);
+        field.setPadding(dp(14), dp(12), dp(14), dp(12));
         return field;
     }
 
+    private String stepSubtitle(Step step) {
+        switch (step) {
+            case ROUTING: return "Подключение через обход";
+            case WAITING: return "Проверка аккаунта";
+            case PHONE: return "Ваш номер телефона";
+            case CODE: return "Код входа";
+            case PASSWORD: return "Облачный пароль";
+            case UNSUPPORTED: return "Вход недоступен";
+            case CLOSED: return "Соединение закрыто";
+            default: return "Вход в аккаунт";
+        }
+    }
+
     private void build() {
-        LinearLayout body = column();
-        body.setFitsSystemWindows(true);
-        if (screen != Step.CHATS) label(body, "LinkiGram Legacy Lite", 23).setTypeface(Typeface.DEFAULT_BOLD);
-        notice = label(body, "", 15);
-        notice.setTextColor(0xffac2929);
-        input = null;
-        action = null;
-        panel = null;
         if (screen == Step.CHATS) {
-            body.setPadding(0, 0, 0, 0);
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setFitsSystemWindows(true);
             panel = new ChatPanel(this, model.store, model, false);
-            body.addView(panel, new LinearLayout.LayoutParams(-1, 0, 1));
+            body.addView(panel, new LinearLayout.LayoutParams(-1, -1));
             setContentView(body);
             return;
         }
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setFitsSystemWindows(true);
+        root.setBackgroundColor(0xffffffff);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(BLUE);
+        bar.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("LinkiGram Legacy Lite");
+        title.setTextSize(19);
+        title.setTextColor(0xffffffff);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        labels.addView(title);
+        TextView status = new TextView(this);
+        status.setText(stepSubtitle(screen));
+        status.setTextSize(13);
+        status.setTextColor(0xffd4ecff);
+        labels.addView(status);
+        bar.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(56)));
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(20), dp(16), dp(20), dp(16));
+        notice = label(body, "", 15, 0xffac2929);
+        input = null;
+        action = null;
         switch (screen) {
-            case ROUTING: label(body, "Проверяем подключение через обход…", 17); break;
-            case WAITING: label(body, "Проверяем состояние аккаунта…", 17); break;
+            case ROUTING: {
+                ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                progress.setIndeterminate(true);
+                body.addView(progress, new LinearLayout.LayoutParams(-1, dp(6)));
+                label(body, "Проверяем подключение через обход…", 17, INK);
+                break;
+            }
+            case WAITING: {
+                ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+                progress.setIndeterminate(true);
+                body.addView(progress, new LinearLayout.LayoutParams(-1, dp(6)));
+                label(body, "Проверяем состояние аккаунта…", 17, INK);
+                break;
+            }
             case PHONE:
-                label(body, "Укажи номер с кодом страны, начиная с +", 17);
+                label(body, "Ваш номер телефона", 22, INK).setTypeface(Typeface.DEFAULT_BOLD);
+                label(body, "Укажи номер с кодом страны, начиная с +", 15, MUTED);
                 input = field("Номер телефона", InputType.TYPE_CLASS_PHONE);
                 break;
             case CODE:
-                label(body, "Введи код входа из Telegram", 17);
+                label(body, "Введите код", 22, INK).setTypeface(Typeface.DEFAULT_BOLD);
+                label(body, "Код входа отправлен в Telegram. Введи его ниже.", 15, MUTED);
                 input = field("Код входа", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 break;
             case PASSWORD:
-                label(body, "Для аккаунта включена двухэтапная аутентификация", 17);
+                label(body, "Двухэтапная аутентификация", 22, INK).setTypeface(Typeface.DEFAULT_BOLD);
+                label(body, "Для аккаунта включена двухэтапная аутентификация. Введи облачный пароль.", 15, MUTED);
                 input = field("Облачный пароль", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 break;
             case UNSUPPORTED:
-                label(body, "Этот способ входа пока не поддерживается.", 17);
+                label(body, "Вход недоступен", 22, INK).setTypeface(Typeface.DEFAULT_BOLD);
+                label(body, "Этот способ входа пока не поддерживается.", 17, INK);
                 break;
             case CLOSED:
-                if (model.error == -4) label(body, "Проверочная сборка. Вход отключён.", 17);
-                else if (model.error == -2) label(body, "Перезапусти приложение после закрытия клиента.", 17);
+                label(body, "Соединение закрыто", 22, INK).setTypeface(Typeface.DEFAULT_BOLD);
+                if (model.error == -4) label(body, "Проверочная сборка. Вход отключён.", 17, INK);
+                else if (model.error == -2) label(body, "Перезапусти приложение после закрытия клиента.", 17, INK);
                 else {
-                    label(body, "Соединение закрыто. Для входа нужно проверить обход заново.", 17);
-                    button(body, "Повторить", this::retry);
+                    label(body, "Соединение закрыто. Для входа нужно проверить обход заново.", 17, INK);
+                    LinearLayout gap = new LinearLayout(this);
+                    body.addView(gap, new LinearLayout.LayoutParams(-1, dp(12)));
+                    primary(body, "Повторить", this::retry);
                 }
                 break;
             default: throw new IllegalStateException();
         }
         if (input != null) {
-            input.setSingleLine(true);
-            body.addView(input);
-            action = button(body, "Продолжить", () -> {
+            body.addView(input, new LinearLayout.LayoutParams(-1, dp(52)));
+            LinearLayout gap = new LinearLayout(this);
+            body.addView(gap, new LinearLayout.LayoutParams(-1, dp(12)));
+            action = primary(body, "Продолжить", () -> {
                 String value = input.getText().toString();
                 if (screen == Step.PHONE) value = value.replaceAll("[ ()-]", "");
                 if (screen != Step.PASSWORD) value = value.trim();
@@ -146,11 +216,13 @@ public final class ClientActivity extends Activity {
                 if (screen != Step.PHONE) input.setText("");
                 model.login(screen, value);
             });
-            label(body, "Подключено через обход", 14);
+            TextView footer = label(body, "Подключено через обход", 14, MUTED);
+            footer.setGravity(Gravity.CENTER);
+            footer.setPadding(0, dp(18), 0, 0);
         }
-        ScrollView scroll = new ScrollView(this);
         scroll.addView(body);
-        setContentView(scroll);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
     }
 
     private void render() {

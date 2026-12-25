@@ -20,9 +20,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -60,6 +62,9 @@ final class ChatPanel extends LinearLayout {
     private final String mode;
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.getDefault());
     private final SimpleDateFormat day = new SimpleDateFormat("d MMM", Locale.getDefault());
+    private final SimpleDateFormat fullDay = new SimpleDateFormat("d MMMM", Locale.getDefault());
+    private final SimpleDateFormat fullDate = new SimpleDateFormat("d MMMM yyyy", Locale.getDefault());
+    private final SimpleDateFormat yearKey = new SimpleDateFormat("yyyy", Locale.US);
     private final SimpleDateFormat dateKey = new SimpleDateFormat("yyyyDDD", Locale.US);
     private String today;
     private String query = "";
@@ -70,7 +75,8 @@ final class ChatPanel extends LinearLayout {
     private EditText searchField;
     private String messageQuery = "";
     private boolean searchingMessages;
-    private Button send;
+    private Button send, jump;
+    private int headerCount;
     private EditText input;
     private boolean updating;
 
@@ -157,11 +163,35 @@ final class ChatPanel extends LinearLayout {
             list.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[]{0xffcedfce, 0xffb5cdd1}));
             list.addHeaderView(more, null, false);
+            headerCount = 1;
+            FrameLayout host = new FrameLayout(context);
+            host.addView(list, new FrameLayout.LayoutParams(-1, -1));
+            jump = button("↓", () -> list.smoothScrollToPosition(rows.getCount() - 1 + headerCount));
+            jump.setTextColor(BLUE);
+            jump.setTextSize(22);
+            jump.setPadding(0, 0, 0, 0);
+            jump.setContentDescription("К последним сообщениям");
+            jump.setBackground(shape(0xf2ffffff, 24));
+            jump.setVisibility(GONE);
+            FrameLayout.LayoutParams jumpParams = new FrameLayout.LayoutParams(dp(44), dp(44),
+                    Gravity.BOTTOM | Gravity.END);
+            jumpParams.setMargins(0, 0, dp(12), dp(12));
+            host.addView(jump, jumpParams);
+            addView(host, new LayoutParams(-1, 0, 1));
+            list.setOnScrollListener(new AbsListView.OnScrollListener() {
+                @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
+                    updateJump(view);
+                }
+                @Override public void onScroll(AbsListView view, int firstVisibleItem,
+                        int visibleItemCount, int totalItemCount) {
+                    updateJump(view);
+                }
+            });
         } else {
             list.addFooterView(more, null, false);
+            addView(list, new LayoutParams(-1, 0, 1));
         }
         list.setAdapter(rows);
-        addView(list, new LayoutParams(-1, 0, 1));
         if (!thread) {
             list.setOnItemClickListener((parent, view, index, id) -> actions.open(id));
             return;
@@ -203,6 +233,24 @@ final class ChatPanel extends LinearLayout {
         send.setContentDescription(offline ? "Добавить в демо" : "Отправить сообщение");
         composer.addView(send, new LayoutParams(dp(52), dp(52)));
         addView(composer, new LayoutParams(-1, -2));
+    }
+
+    private void updateJump(AbsListView view) {
+        if (jump == null || searchingMessages || rows.isEmpty()) {
+            if (jump != null) jump.setVisibility(GONE);
+            return;
+        }
+        jump.setVisibility(view.canScrollVertically(1) ? VISIBLE : GONE);
+    }
+
+    private String separator(int seconds) {
+        long now = System.currentTimeMillis();
+        String key = dateKey.format(new Date(seconds * 1000L));
+        if (key.equals(dateKey.format(new Date(now)))) return "Сегодня";
+        if (key.equals(dateKey.format(new Date(now - 86400000L)))) return "Вчера";
+        Date value = new Date(seconds * 1000L);
+        return yearKey.format(value).equals(yearKey.format(new Date(now))) ? fullDay.format(value)
+                : fullDate.format(value);
     }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -327,6 +375,7 @@ final class ChatPanel extends LinearLayout {
         searchingMessages = true;
         list.setStackFromBottom(false);
         composer.setVisibility(GONE);
+        jump.setVisibility(GONE);
         searchBar.setVisibility(VISIBLE);
         searchField.requestFocus();
         InputMethodManager keyboard = (InputMethodManager) getContext()
@@ -384,6 +433,14 @@ final class ChatPanel extends LinearLayout {
         status.setText(passed ? "Демо · без сети · AES ✓" : "Демо · без сети · сбой AES");
     }
 
+    private void updateTitle() {
+        if (thread) {
+            title.setText(messageQuery.isEmpty() ? store.current().title() : "Поиск: " + messageQuery);
+        } else {
+            title.setText(query.isEmpty() ? "LinkiGram Legacy Lite" : "Поиск: " + query);
+        }
+    }
+
     private TextView text(int size, int color) {
         TextView label = new TextView(getContext());
         label.setTextSize(size);
@@ -407,7 +464,7 @@ final class ChatPanel extends LinearLayout {
     }
 
     void update(String draft, boolean sending, boolean hasMoreChats, int error) {
-        title.setText(thread ? store.current().title() : query.isEmpty() ? "LinkiGram Legacy Lite" : "Поиск: " + query);
+        updateTitle();
         notice.setVisibility(error == 0 ? GONE : VISIBLE);
         notice.setText(error == -3 ? "Не получилось выполнить действие. Попробуй ещё раз."
                 : error == 429 ? "Слишком много попыток. Попробуй позже."
@@ -452,6 +509,7 @@ final class ChatPanel extends LinearLayout {
                 break;
             }
         }
+        list.post(() -> updateJump(list));
     }
 
     private List<Message> matchingMessages() {
@@ -508,6 +566,17 @@ final class ChatPanel extends LinearLayout {
             if (row == null) {
                 row = new LinearLayout(getContext());
                 if (thread) {
+                    row.setOrientation(VERTICAL);
+                    TextView date = text(12, 0xffffffff);
+                    date.setGravity(Gravity.CENTER);
+                    date.setBackground(shape(0x88566b7a, 12));
+                    date.setPadding(dp(10), dp(3), dp(10), dp(3));
+                    LayoutParams dateParams = new LayoutParams(-2, -2);
+                    dateParams.gravity = Gravity.CENTER_HORIZONTAL;
+                    dateParams.topMargin = dp(4);
+                    dateParams.bottomMargin = dp(4);
+                    row.addView(date, dateParams);
+                    LinearLayout bubbleRow = new LinearLayout(getContext());
                     LinearLayout bubble = new LinearLayout(getContext());
                     bubble.setOrientation(VERTICAL);
                     TextView content = new TextView(getContext());
@@ -517,7 +586,8 @@ final class ChatPanel extends LinearLayout {
                     TextView info = text(11, MUTED);
                     info.setGravity(Gravity.END);
                     bubble.addView(info, new LayoutParams(-1, -2));
-                    row.addView(bubble, new LayoutParams(-2, -2));
+                    bubbleRow.addView(bubble, new LayoutParams(-2, -2));
+                    row.addView(bubbleRow, new LayoutParams(-1, -2));
                 } else {
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setPadding(dp(12), dp(8), dp(12), 0);
@@ -540,9 +610,15 @@ final class ChatPanel extends LinearLayout {
             }
             if (thread) {
                 Message m = (Message) getItem(i);
-                LinearLayout bubble = (LinearLayout) row.getChildAt(0);
-                row.setGravity(m.outgoing ? Gravity.END : Gravity.START);
-                row.setPaddingRelative(dp(m.outgoing ? 46 : 10), dp(3), dp(m.outgoing ? 10 : 46), dp(3));
+                TextView date = (TextView) row.getChildAt(0);
+                boolean showDate = i == 0 || !dateKey.format(new Date(((Message) getItem(i - 1)).date * 1000L))
+                        .equals(dateKey.format(new Date(m.date * 1000L)));
+                date.setVisibility(showDate ? VISIBLE : GONE);
+                if (showDate) date.setText(separator(m.date));
+                LinearLayout bubbleRow = (LinearLayout) row.getChildAt(1);
+                LinearLayout bubble = (LinearLayout) bubbleRow.getChildAt(0);
+                bubbleRow.setGravity(m.outgoing ? Gravity.END : Gravity.START);
+                bubbleRow.setPaddingRelative(dp(m.outgoing ? 46 : 10), 0, dp(m.outgoing ? 10 : 46), 0);
                 bubble.setBackground(shape(m.outgoing ? 0xffefffde : 0xffffffff, 10));
                 bubble.setPadding(dp(10), dp(6), dp(10), dp(4));
                 ((TextView) bubble.getChildAt(0)).setText(m.text());

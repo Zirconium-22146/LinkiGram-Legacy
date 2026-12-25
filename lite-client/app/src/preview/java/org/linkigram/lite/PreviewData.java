@@ -47,10 +47,14 @@ final class PreviewData {
                 .put("order", Long.toString(order)).put("is_pinned", order == 99));
     }
     private JSONObject message(long chat, long id, String text, boolean outgoing) throws JSONException {
+        long date;
+        if (id > 11) date = System.currentTimeMillis() / 1000;
+        else if (id <= 3) date = now - 2 * 86400L - (4 - id) * 300L;
+        else if (id <= 7) date = now - 86400L - (8 - id) * 300L;
+        else date = now - (11 - id) * 90L;
         return type("message").put("id", id).put("chat_id", chat).put("is_outgoing", outgoing)
                 .put("can_be_saved", true)
-                .put("date", id > 11 ? System.currentTimeMillis() / 1000
-                        : now - (chat - 1) * 7300 - (11 - id) * 90)
+                .put("date", date)
                 .put("content", type("messageText").put("text", type("formattedText").put("text", text)));
     }
 
