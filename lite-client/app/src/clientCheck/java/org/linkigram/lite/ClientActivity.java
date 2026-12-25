@@ -117,6 +117,10 @@ public final class ClientActivity extends Activity {
     }
 
     private void build() {
+        panel = null;
+        notice = null;
+        input = null;
+        action = null;
         if (screen == Step.CHATS) {
             LinearLayout body = new LinearLayout(this);
             body.setOrientation(LinearLayout.VERTICAL);
@@ -234,10 +238,12 @@ public final class ClientActivity extends Activity {
             build();
         }
         int code = model.error == 0 ? model.drafts.error(id) : model.error;
-        notice.setVisibility(code == 0 || screen == Step.CLOSED ? View.GONE : View.VISIBLE);
-        notice.setText(code == -3 ? "Проверь ввод или повтори действие позже."
-                : code == 429 ? "Слишком много попыток. Попробуй позже."
-                : "Telegram отклонил запрос. Код: " + code);
+        if (notice != null) {
+            notice.setVisibility(code == 0 || screen == Step.CLOSED ? View.GONE : View.VISIBLE);
+            notice.setText(code == -3 ? "Проверь ввод или повтори действие позже."
+                    : code == 429 ? "Слишком много попыток. Попробуй позже."
+                    : "Telegram отклонил запрос. Код: " + code);
+        }
         if (screen != Step.CHATS) {
             if (action != null) {
                 input.setEnabled(!model.busy);
