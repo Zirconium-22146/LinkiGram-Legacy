@@ -1,0 +1,25 @@
+plugins { id 'java-library' }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+dependencies {
+    api project(':chat-model')
+    implementation project(':stream-crypto')
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // Android supplies org.json at runtime. Only the host tests need the jar.
+    compileOnly 'org.json:json:20250517'
+    testImplementation 'org.json:json:20250517'
+}
+
+sourceSets.test.java.srcDir '../app/src/preview/java'
+sourceSets.test.java.exclude '**/PreviewActivity.java'
+
+tasks.register('checkProxyStartup', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.linkigram.lite.transport.ProxyStartupTest'
+}
+tasks.named('check') { dependsOn 'checkProxyStartup' }

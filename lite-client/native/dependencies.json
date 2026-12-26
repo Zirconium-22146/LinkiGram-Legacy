@@ -1,0 +1,21 @@
+{
+  "tdlib": {
+    "repository": "https://github.com/tdlib/td.git",
+    "revision": "ba53e6aefe05047ca11c476bfad519c5d580e7d5",
+    "version": "1.8.72",
+    "interface": "JSONJava",
+    "license": "BSL-1.0"
+  },
+  "openssl": {
+    "version": "3.5.10",
+    "sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+    "license": "Apache-2.0"
+  },
+  "android": {
+    "minApi": 21,
+    "abis": ["armeabi-v7a", "arm64-v8a"],
+    "ndk": "27.2.12479018",
+    "cmake": "3.22.1",
+    "stl": "c++_static"
+  }
+}

@@ -1,0 +1,8 @@
+/.gradle/
+/**/build/
+/local.properties
+/.native/
+__pycache__/
+*.jks
+*.keystore
+/signing.properties

@@ -9,6 +9,15 @@ history through `38d16e7b`. This preserves the latest fixes and landing removal
 while work on the replacement client begins. These changes have not yet passed
 their Android build/device acceptance.
 
+## Foundation implementation
+
+`lite-client/` now contains an independent offline API-21 startup scaffold.
+It does not implement login or bundle native TDLib yet. See its README for
+remaining milestones. Dedicated Lite release signing is required; the Legacy key
+must not be reused. Application ID is `org.linkigram.lite` (debug: `.debug`).
+The owner must create/back up a new keystore and configure dedicated secrets;
+no certificate has been generated or changed by the foundation commit.
+
 ## What builds today
 
 `.github/workflows/build-lite.yml` already runs on pushes to `lite` and pull
@@ -51,7 +60,7 @@ working build, prepare a reviewed workflow patch which:
 1. Builds the pinned TDLib and bypass for API 21 (ARMv7 and ARM64), or verifies
    reproducibly built, pinned native artifacts.
 2. Runs the new project's checks and release assembly using its Gradle wrapper.
-3. Signs with the explicitly selected Lite/Legacy signing configuration and
+3. Signs with the dedicated Lite signing configuration (never the Legacy key) and
    verifies package/version/minimum SDK and both ABIs.
 4. Uploads the new APK path under the Lite artifact name.
 5. Removes obsolete Python/old-client setup only after the new build no longer
