@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application android:label="LinkiGram Legacy Lite"
-        android:icon="@drawable/ic_launcher_dr" android:roundIcon="@drawable/ic_launcher_dr">
+        android:icon="@mipmap/ic_launcher_dr" android:roundIcon="@mipmap/ic_launcher_dr">
         <activity android:name=".MainActivity" tools:node="remove" />
         <activity android:name=".ClientActivity" android:exported="true"
             android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">

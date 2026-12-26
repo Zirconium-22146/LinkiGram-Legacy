@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Foundation intentionally has no INTERNET permission or login screen. -->
     <application android:allowBackup="false" android:label="LinkiGram Legacy Lite"
-        android:icon="@drawable/ic_launcher_dr" android:roundIcon="@drawable/ic_launcher_dr"
+        android:icon="@mipmap/ic_launcher_dr" android:roundIcon="@mipmap/ic_launcher_dr"
         android:supportsRtl="true" android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
